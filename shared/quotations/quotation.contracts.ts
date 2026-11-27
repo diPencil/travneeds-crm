@@ -158,6 +158,7 @@ export interface QuotationPrice {
 export interface QuotationSummary {
   id: string;
   reference: string;
+  legacyReference?: string | null;
   customerId: string | null;
   customerName: string | null;
   title: LocalizedContent;
@@ -175,7 +176,13 @@ export interface QuotationDocument extends QuotationSummary {
   content: QuotationContent;
   price: QuotationPrice | null;
   branding: { projectName: string; logoUrl: string; primaryColor: string };
-  customer: { id: string; fullName: string; email: string | null; phone: string | null } | null;
+  customer: {
+    id: string;
+    referenceCode?: string | null;
+    fullName: string;
+    email: string | null;
+    phone: string | null;
+  } | null;
 }
 export interface QuotationDirectory {
   quotations: QuotationSummary[];
@@ -195,8 +202,14 @@ export interface QuotationDirectory {
 }
 export interface QuotationOptions {
   catalogue: CatalogueSelection;
-  customers: { id: string; name: string; email: string | null; phone: string | null }[];
-  suppliers: { id: string; name: string }[];
+  customers: {
+    id: string;
+    referenceCode?: string | null;
+    name: string;
+    email: string | null;
+    phone: string | null;
+  }[];
+  suppliers: { id: string; referenceCode?: string | null; name: string }[];
   baseCurrency: string;
   currencies: string[];
 }

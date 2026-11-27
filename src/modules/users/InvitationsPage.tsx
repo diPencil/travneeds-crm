@@ -11,8 +11,17 @@ import { Card, CardContent } from '../../components/ui/Card';
 import { Input } from '../../components/ui/Input';
 import { Select } from '../../components/ui/Select';
 import { Button } from '../../components/ui/Button';
+import { ConfirmationModal } from '../../components/ui/ConfirmationModal';
 import { DataState } from '../../components/ui/DataState';
 import { formatDateTime } from '../../utils/format';
+import {
+  TableHeaderCell,
+  TableIndexHeader,
+  TableIndexCell,
+} from '../../components/ui/TableHeaderCell';
+import { useTableSort } from '../../hooks/useTableSort';
+import { Pagination } from '../../components/ui/Pagination';
+import { usePagination } from '../../hooks/usePagination';
 
 export function InvitationsPage() {
   const { user, csrfToken } = useAuth();
@@ -27,6 +36,10 @@ export function InvitationsPage() {
   const [link, setLink] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const [revokeTarget, setRevokeTarget] = useState<string | null>(null);
+  const invitations = resource.data ?? [];
+  const { sortKey, sortDirection, toggleSort, sortedItems } = useTableSort(invitations, '', 'asc');
+  const pagination = usePagination(sortedItems, 10);
   if (!user?.roles.includes('admin'))
     return <PageHeader title={isRTL ? 'غير مصرح' : 'Access denied'} />;
   async function create(event: React.FormEvent) {
@@ -59,6 +72,7 @@ export function InvitationsPage() {
     setError('');
     try {
       await apiRequest(`/users/invitations/${id}`, { method: 'DELETE', csrfToken });
+      setRevokeTarget(null);
       resource.reload();
     } catch {
       setError(isRTL ? 'تعذر إلغاء الدعوة' : 'Could not revoke invitation');
@@ -69,6 +83,7 @@ export function InvitationsPage() {
   return (
     <div className="page-container">
       <PageHeader
+        back="/users"
         title={isRTL ? 'دعوة مستخدم' : 'Invite User'}
         description={
           isRTL
@@ -164,17 +179,47 @@ export function InvitationsPage() {
         <table className="table-premium">
           <thead>
             <tr>
-              <th>{isRTL ? 'الاسم' : 'Name'}</th>
-              <th>{isRTL ? 'البريد' : 'Email'}</th>
-              <th>{isRTL ? 'انتهاء الصلاحية' : 'Expires'}</th>
-              <th>{isRTL ? 'الحالة' : 'Status'}</th>
+              <TableIndexHeader />
+              <TableHeaderCell
+                sortable
+                active={sortKey === 'fullName'}
+                direction={sortDirection}
+                onSort={() => toggleSort('fullName')}
+              >
+                {isRTL ? 'الاسم' : 'Name'}
+              </TableHeaderCell>
+              <TableHeaderCell
+                sortable
+                active={sortKey === 'email'}
+                direction={sortDirection}
+                onSort={() => toggleSort('email')}
+              >
+                {isRTL ? 'البريد' : 'Email'}
+              </TableHeaderCell>
+              <TableHeaderCell
+                sortable
+                active={sortKey === 'expiresAt'}
+                direction={sortDirection}
+                onSort={() => toggleSort('expiresAt')}
+              >
+                {isRTL ? 'انتهاء الصلاحية' : 'Expires'}
+              </TableHeaderCell>
+              <TableHeaderCell
+                sortable
+                active={sortKey === 'status'}
+                direction={sortDirection}
+                onSort={() => toggleSort('status')}
+              >
+                {isRTL ? 'الحالة' : 'Status'}
+              </TableHeaderCell>
               <th>{isRTL ? 'الإجراءات' : 'Actions'}</th>
             </tr>
           </thead>
           <tbody>
             {!resource.error &&
-              resource.data?.map((item) => (
+              pagination.pagedItems.map((item, index) => (
                 <tr key={item.id}>
+                  <TableIndexCell index={pagination.from - 1 + index} />
                   <td>{item.fullName}</td>
                   <td className="bidi-isolate">{item.email}</td>
                   <td>{formatDateTime(item.expiresAt)}</td>
@@ -201,7 +246,7 @@ export function InvitationsPage() {
                         variant="ghost"
                         aria-label={isRTL ? 'إلغاء الدعوة' : 'Revoke invitation'}
                         disabled={busy}
-                        onClick={() => void revoke(item.id)}
+                        onClick={() => setRevokeTarget(item.id)}
                       >
                         <X className="w-4 h-4" />
                       </Button>
@@ -212,7 +257,33 @@ export function InvitationsPage() {
           </tbody>
         </table>
         <DataState {...resource} empty={!resource.data?.length} retry={resource.reload} />
+        {sortedItems.length > 0 && (
+          <Pagination
+            page={pagination.page}
+            pageSize={pagination.pageSize}
+            total={pagination.total}
+            onPage={pagination.setPage}
+            onPageSize={pagination.setPageSize}
+            pageSizeOptions={[10, 20, 30, 50]}
+            cardFooter
+          />
+        )}
       </div>
+      {revokeTarget && (
+        <ConfirmationModal
+          isOpen={Boolean(revokeTarget)}
+          title={isRTL ? 'إلغاء الدعوة' : 'Revoke Invitation'}
+          message={
+            isRTL
+              ? 'هل أنت متأكد من إلغاء هذه الدعوة؟ لن يتمكن الشخص من استخدام رابط الانضمام.'
+              : 'Are you sure you want to revoke this invitation? The recipient will not be able to join with this link.'
+          }
+          variant="danger"
+          isLoading={busy}
+          onClose={() => setRevokeTarget(null)}
+          onConfirm={() => void revoke(revokeTarget)}
+        />
+      )}
     </div>
   );
 }

@@ -39,6 +39,7 @@ export interface CustomerFileRecords {
     operator: string | null;
   };
   leads: HistoryRecord & {
+    referenceCode?: string;
     name: string;
     source: string;
     status: string;
@@ -101,6 +102,8 @@ export type CustomerFilePage = {
   [Section in CustomerFileSection]: {
     section: Section;
     page: number;
+    pageSize: number;
+    total: number;
     hasMore: boolean;
     rows: CustomerFileRecords[Section][];
   };

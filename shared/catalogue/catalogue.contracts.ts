@@ -76,6 +76,7 @@ export type CatalogueInput = z.infer<typeof catalogueSaveInput>;
 export interface CatalogueEntry extends Omit<CatalogueInput, 'optionIds'> {
   id: string;
   kind: CatalogueKind;
+  hotelName?: LocalizedContent;
 }
 export interface CatalogueHotel {
   hotel: CatalogueEntry;

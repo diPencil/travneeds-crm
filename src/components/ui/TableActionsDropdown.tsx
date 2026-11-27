@@ -85,6 +85,8 @@ export const TableActionsDropdown: React.FC<TableActionsDropdownProps> = ({
   const visibleActions = actions.filter((a) => !a.hidden);
   if (visibleActions.length === 0) return null;
 
+  const DROPDOWN_WIDTH = 160;
+
   const dropdownStyle: React.CSSProperties = {
     position: 'absolute',
     top: `${coords.top}px`,
@@ -93,11 +95,13 @@ export const TableActionsDropdown: React.FC<TableActionsDropdownProps> = ({
     zIndex: 9999,
   };
 
+  const windowWidth = typeof window !== 'undefined' ? window.innerWidth : 1024;
   if (direction === 'rtl') {
-    dropdownStyle.left = `${coords.left}px`;
+    const maxLeft = windowWidth - DROPDOWN_WIDTH - 8;
+    dropdownStyle.left = `${Math.min(maxLeft, Math.max(8, coords.left))}px`;
   } else {
-    // 192px is w-48. Align right edge of dropdown with right edge of button.
-    dropdownStyle.left = `${coords.right - 192}px`;
+    const idealLeft = coords.right - DROPDOWN_WIDTH;
+    dropdownStyle.left = `${Math.max(8, Math.min(windowWidth - DROPDOWN_WIDTH - 8, idealLeft))}px`;
   }
 
   return (
@@ -105,16 +109,17 @@ export const TableActionsDropdown: React.FC<TableActionsDropdownProps> = ({
       <button
         ref={buttonRef}
         type="button"
+        aria-label="Actions"
         onClick={(e) => {
           e.stopPropagation();
           setIsOpen(!isOpen);
         }}
         className={cn(
-          'p-2 text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-800 rounded-lg transition-colors focus:outline-none focus:ring-2 focus:ring-blue-500/50',
+          'p-1.5 text-gray-400 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-200 hover:bg-gray-100 dark:hover:bg-gray-800 rounded-lg transition-colors focus:outline-none focus:ring-2 focus:ring-blue-500/40 inline-flex items-center justify-center',
           triggerClassName,
         )}
       >
-        <MoreHorizontal className={cn('h-5 w-5', triggerIconClassName)} />
+        <MoreHorizontal className={cn('h-4 w-4', triggerIconClassName)} />
       </button>
 
       {isOpen &&
@@ -122,7 +127,7 @@ export const TableActionsDropdown: React.FC<TableActionsDropdownProps> = ({
           <div
             ref={dropdownRef}
             style={dropdownStyle}
-            className="w-48 rounded-xl bg-white dark:bg-gray-800 shadow-xl ring-1 ring-black ring-opacity-5 dark:ring-white/10 focus:outline-none py-1 overflow-hidden"
+            className="w-40 min-w-[150px] rounded-lg bg-white dark:bg-gray-800 shadow-lg ring-1 ring-black/5 dark:ring-white/10 focus:outline-none p-1 space-y-0.5 overflow-hidden text-xs"
           >
             {visibleActions.map((action, index) => {
               const Icon = action.icon;
@@ -130,23 +135,33 @@ export const TableActionsDropdown: React.FC<TableActionsDropdownProps> = ({
               return (
                 <button
                   key={index}
+                  type="button"
                   onClick={(e) => {
                     e.stopPropagation();
                     setIsOpen(false);
                     action.onClick(e);
                   }}
                   className={cn(
-                    'w-full flex items-center px-4 py-2.5 text-sm transition-colors',
+                    'w-full flex items-center gap-2 px-2.5 py-1.5 text-xs font-medium rounded-md transition-colors',
                     isDanger
                       ? 'text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-900/20'
-                      : 'text-gray-700 dark:text-gray-200 hover:bg-gray-100 dark:hover:bg-gray-700',
-                    pickDirectionalValue(direction, 'text-left', 'text-right flex-row-reverse'),
+                      : 'text-gray-700 dark:text-gray-200 hover:bg-gray-100 dark:hover:bg-gray-700/60',
+                    pickDirectionalValue(
+                      direction,
+                      'text-left justify-start',
+                      'text-right justify-start flex-row-reverse',
+                    ),
                   )}
                 >
                   <Icon
-                    className={cn('h-4 w-4', pickDirectionalValue(direction, 'mr-3', 'ml-3'))}
+                    className={cn(
+                      'h-3.5 w-3.5 shrink-0',
+                      isDanger
+                        ? 'text-red-500 dark:text-red-400'
+                        : 'text-gray-400 dark:text-gray-400',
+                    )}
                   />
-                  <span className="font-medium">{action.label}</span>
+                  <span className="truncate">{action.label}</span>
                 </button>
               );
             })}

@@ -20,14 +20,15 @@ export interface UserDetails {
   jobTitle: string;
   role: UserRole;
   avatarGender: 'male' | 'female';
+  avatarUrl?: string | null;
   status: 'active' | 'disabled';
   dateOfBirth: string;
   nationality: string;
   gender: 'male' | 'female' | 'unspecified';
   address: string;
-  emergencyContactName: string;
-  emergencyContactPhone: string;
-  emergencyRelationship: string;
+  emergencyContactName?: string;
+  emergencyContactPhone?: string;
+  emergencyRelationship?: string;
 }
 
 export interface PersonalInformation {

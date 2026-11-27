@@ -17,21 +17,20 @@ const common = {
   status: z.union([z.literal(''), z.enum(paymentStatuses)]).default(''),
   from: optionalDate,
   to: optionalDate,
+  sortKey: z.string().trim().max(50).default(''),
+  sortDirection: z.enum(['asc', 'desc']).default('asc'),
   page: z.coerce.number().int().min(1).max(100000).default(1),
+  pageSize: z.coerce.number().int().min(1).max(100).default(50),
 };
 const validRange = (value: { from: string; to: string }) =>
   !value.from || !value.to || value.from <= value.to;
-export const financeQuery = z
-  .object(common)
-  .strict()
-  .refine(validRange, { message: 'Invalid date range' });
+export const financeQuery = z.object(common).refine(validRange, { message: 'Invalid date range' });
 export const financeInvoiceQuery = z
   .object({
     ...common,
     party: z.enum(['', 'customer', 'supplier']).default(''),
     invoiceStatus: z.enum(['', 'draft', 'issued', 'void']).default(''),
   })
-  .strict()
   .refine(validRange, { message: 'Invalid date range' });
 export const financeId = z.string().regex(/^[1-9]\d{0,18}$/);
 export type FinanceQuery = z.infer<typeof financeQuery>;

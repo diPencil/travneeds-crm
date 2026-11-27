@@ -1,6 +1,15 @@
 import { useEffect, useRef, useState, type Dispatch, type SetStateAction } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
-import { Save, Eye, ArrowLeft, CheckCircle2 } from 'lucide-react';
+import {
+  Save,
+  Eye,
+  ArrowLeft,
+  ArrowRight,
+  CheckCircle2,
+  AlertCircle,
+  RotateCcw,
+  X,
+} from 'lucide-react';
 import type {
   QuotationContent,
   QuotationDocument,
@@ -82,6 +91,57 @@ export function QuotationEditorPage() {
     />
   );
 }
+
+function validateStep(
+  currentStep: Step,
+  content: QuotationContent,
+  _customerId: string,
+  text: (en: string, ar: string) => string,
+): string | null {
+  switch (currentStep) {
+    case 'basic': {
+      if (!content.title.en.trim() && !content.title.ar.trim()) {
+        return text(
+          'Please enter a quotation title before proceeding.',
+          'لازم تدخل عنوان الكوتيشن الأول عشان تقدر تعدي للخطوة اللي بعدها.',
+        );
+      }
+      return null;
+    }
+
+    case 'pricing': {
+      if (!content.pricing.currency) {
+        return text(
+          'Please select a currency before proceeding.',
+          'لازم تختار عملة الكوتيشن الأول عشان تقدر تعدي للخطوة اللي بعدها.',
+        );
+      }
+      return null;
+    }
+
+    case 'hotels': {
+      if (content.hotels.some((stay) => !stay.name.en.trim() && !stay.name.ar.trim())) {
+        return text(
+          'Please enter a name for added hotels or remove empty ones.',
+          'لازم تكتب اسم لكل الفنادق المضافة أو تمسح الفاضي منها.',
+        );
+      }
+      return null;
+    }
+
+    default:
+      return null;
+  }
+}
+
+interface QuotationDraftBackup {
+  content: QuotationContent;
+  customerId: string;
+  step: Step;
+  language: 'en' | 'ar';
+  updatedAt: number;
+}
+
 function QuotationEditor({
   options,
   initial,
@@ -95,16 +155,73 @@ function QuotationEditor({
   const { csrfToken } = useAuth();
   const toast = useToastContext();
   const translation = useApiResource<{ available: boolean }>('/content-translation/status');
-  const [content, updateContent] = useState<QuotationContent>(
-    initial?.content ?? blankQuotation(options.baseCurrency),
-  );
-  const [customerId, setCustomerId] = useState(
-    initial?.customerId ?? query.get('customerId') ?? '',
-  );
+
+  const storageKey = initial
+    ? `travneeds_quotation_draft_${initial.id}`
+    : 'travneeds_quotation_draft_new';
+
+  const [savedDraft] = useState<QuotationDraftBackup | null>(() => {
+    try {
+      const raw = localStorage.getItem(storageKey);
+      if (!raw) return null;
+      const parsed = JSON.parse(raw) as Partial<QuotationDraftBackup>;
+      if (!parsed || typeof parsed !== 'object' || !parsed.content) return null;
+
+      // Discard drafts older than 7 days
+      if (parsed.updatedAt && Date.now() - parsed.updatedAt > 7 * 24 * 60 * 60 * 1000) {
+        localStorage.removeItem(storageKey);
+        return null;
+      }
+
+      // If editing an existing quotation, ensure local draft is newer than the saved record
+      if (initial?.updatedAt && parsed.updatedAt) {
+        const initialTime = new Date(initial.updatedAt).getTime();
+        if (parsed.updatedAt < initialTime) {
+          localStorage.removeItem(storageKey);
+          return null;
+        }
+      }
+      return parsed as QuotationDraftBackup;
+    } catch {
+      return null;
+    }
+  });
+
+  const [hasRestoredDraft, setHasRestoredDraft] = useState(() => !!savedDraft);
+  const [content, updateContent] = useState<QuotationContent>(() => {
+    const base = initial?.content ?? blankQuotation(options.baseCurrency || 'USD');
+    if (savedDraft?.content) {
+      const merged = { ...base, ...savedDraft.content };
+      if (!merged.pricing?.currency) {
+        merged.pricing = {
+          ...merged.pricing,
+          currency: options.baseCurrency || 'USD',
+        };
+      }
+      return merged;
+    }
+    return base;
+  });
+  const [customerId, setCustomerId] = useState<string>(() => {
+    if (savedDraft?.customerId !== undefined) {
+      return savedDraft.customerId;
+    }
+    return initial?.customerId ?? query.get('customerId') ?? '';
+  });
   const [saved, setSaved] = useState(initial);
-  const [dirty, setDirty] = useState(false);
-  const [step, setStep] = useState<Step>('basic');
-  const [language, setLanguage] = useState<'en' | 'ar'>('en');
+  const [dirty, setDirty] = useState(() => !!savedDraft);
+  const [step, setStep] = useState<Step>(() => {
+    if (savedDraft?.step && (steps as readonly string[]).includes(savedDraft.step)) {
+      return savedDraft.step as Step;
+    }
+    return 'basic';
+  });
+  const [language, setLanguage] = useState<'en' | 'ar'>(() => {
+    if (savedDraft?.language === 'en' || savedDraft?.language === 'ar') {
+      return savedDraft.language;
+    }
+    return 'en';
+  });
   const [busy, setBusy] = useState(false);
   const [uploads, setUploads] = useState(0);
   const [translating, setTranslating] = useState(false);
@@ -125,20 +242,105 @@ function QuotationEditor({
     setStep(next);
     setPreview(null);
   }
+  function handlePrevious() {
+    if (locked || stepIndex === 0) return;
+    setFeedback('');
+    goToStep(steps[stepIndex - 1]);
+  }
+  function handleNext() {
+    if (locked) return;
+    if (step === 'review') {
+      void save(true);
+      return;
+    }
+    const error = validateStep(step, content, customerId, text);
+    if (error) {
+      setFeedback(error);
+      toast.error(error);
+      stepHeading.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+      return;
+    }
+    setFeedback('');
+    goToStep(steps[stepIndex + 1]);
+  }
+  function handleTimelineSelect(targetStep: Step) {
+    if (locked) return;
+    const targetIndex = steps.indexOf(targetStep);
+    if (targetIndex <= stepIndex) {
+      setFeedback('');
+      goToStep(targetStep);
+      return;
+    }
+    for (let i = stepIndex; i < targetIndex; i++) {
+      const error = validateStep(steps[i], content, customerId, text);
+      if (error) {
+        setFeedback(error);
+        toast.error(error);
+        if (i !== stepIndex) {
+          goToStep(steps[i]);
+        } else {
+          stepHeading.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+        }
+        return;
+      }
+    }
+    setFeedback('');
+    goToStep(targetStep);
+  }
   const setContent: Dispatch<SetStateAction<QuotationContent>> = (value) => {
     updateContent(value);
     setDirty(true);
     setPreview(null);
   };
+  function discardDraft() {
+    try {
+      localStorage.removeItem(storageKey);
+    } catch {
+      /* ignore storage error */
+    }
+    updateContent(initial?.content ?? blankQuotation(options.baseCurrency));
+    setCustomerId(initial?.customerId ?? query.get('customerId') ?? '');
+    setStep('basic');
+    setDirty(false);
+    setHasRestoredDraft(false);
+    toast.info(text('Draft discarded.', 'تم تجاهل المسودة والبدء من جديد.'));
+  }
   useEffect(() => {
     if (!dirty) return;
+    const saveToStorage = () => {
+      try {
+        localStorage.setItem(
+          storageKey,
+          JSON.stringify({
+            content,
+            customerId,
+            step,
+            language,
+            updatedAt: Date.now(),
+          }),
+        );
+      } catch {
+        // Ignore quota limits or storage exceptions
+      }
+    };
+
+    const timer = setTimeout(saveToStorage, 400);
+
     const guard = (event: BeforeUnloadEvent) => {
+      saveToStorage();
       event.preventDefault();
       event.returnValue = '';
     };
+
     window.addEventListener('beforeunload', guard);
-    return () => window.removeEventListener('beforeunload', guard);
-  }, [dirty]);
+    window.addEventListener('pagehide', saveToStorage);
+
+    return () => {
+      clearTimeout(timer);
+      window.removeEventListener('beforeunload', guard);
+      window.removeEventListener('pagehide', saveToStorage);
+    };
+  }, [dirty, storageKey, content, customerId, step, language]);
   const locked = busy || uploads > 0 || translating;
   const props: QuotationTabProps = {
     content,
@@ -148,15 +350,35 @@ function QuotationEditor({
     disabled: locked,
     onUploadState: (active) => setUploads((previous) => previous + (active ? 1 : -1)),
   };
-  let price: ReturnType<typeof calculateQuotation> | null = null;
+  let price: ReturnType<typeof calculateQuotation> | null;
   try {
     price = calculateQuotation(content);
   } catch {
-    /* A draft with incomplete prices has no fabricated total. */
+    try {
+      price = calculateQuotation({
+        ...content,
+        pricing: {
+          ...content.pricing,
+          basePrice: content.pricing.basePrice || '0.00',
+        },
+        hotels: content.hotels.filter((h) => h.checkIn && h.checkOut),
+      });
+    } catch {
+      price = null;
+    }
   }
   async function save(ready = false) {
     if (!csrfToken || locked) return;
     setFeedback('');
+    if (ready) {
+      const err = validateStep('basic', content, customerId, text);
+      if (err) {
+        setFeedback(err);
+        toast.error(err);
+        goToStep('basic');
+        return;
+      }
+    }
     const payload = {
       content,
       customerId,
@@ -182,6 +404,12 @@ function QuotationEditor({
       setSaved(result);
       updateContent(result.content);
       setDirty(false);
+      try {
+        localStorage.removeItem(storageKey);
+      } catch {
+        /* ignore storage error */
+      }
+      setHasRestoredDraft(false);
       requestKey.current = crypto.randomUUID();
       if (ready) {
         result = await apiRequest<QuotationDocument>(`/quotations/${result.id}/status`, {
@@ -191,11 +419,7 @@ function QuotationEditor({
         });
         setSaved(result);
       }
-      toast.success(
-        ready
-          ? text('Quotation is ready.', 'الكوتيشن جاهز.')
-          : text('Draft saved.', 'تم حفظ المسودة.'),
-      );
+      toast.saved();
       if (!initial) navigate(`/quotations/${result.id}/edit`, { replace: true });
     } catch (error) {
       if (result && ready) {
@@ -249,6 +473,16 @@ function QuotationEditor({
   return (
     <div className="w-full pb-8 space-y-6">
       <PageHeader
+        back={() => {
+          if (
+            !dirty ||
+            window.confirm(
+              text('Leave without saving these changes?', 'الخروج بدون حفظ التغييرات؟'),
+            )
+          )
+            navigate('/quotations');
+        }}
+        backLabel={text('All Quotations', 'كل الكوتيشنات')}
         title={
           saved
             ? `${text('Quotation', 'كوتيشن')} · ${saved.reference}`
@@ -281,23 +515,7 @@ function QuotationEditor({
           </>
         }
       />
-      <div className="flex flex-wrap justify-between items-center gap-4">
-        <Button
-          type="button"
-          variant="ghost"
-          onClick={() => {
-            if (
-              !dirty ||
-              window.confirm(
-                text('Leave without saving these changes?', 'الخروج بدون حفظ التغييرات؟'),
-              )
-            )
-              navigate('/quotations');
-          }}
-        >
-          <ArrowLeft size={16} className={isRTL ? 'rotate-180' : ''} />
-          {text('All Quotations', 'كل الكوتيشنات')}
-        </Button>
+      <div className="flex flex-wrap justify-end items-center gap-4">
         <div
           role="group"
           aria-label={text('Content language', 'لغة المحتوى')}
@@ -331,13 +549,57 @@ function QuotationEditor({
           )}
         </div>
       </div>
+      {hasRestoredDraft && (
+        <div
+          role="status"
+          className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-blue-200 bg-blue-50/90 dark:border-blue-900/40 dark:bg-blue-950/30 p-4 text-sm text-blue-900 dark:text-blue-200 shadow-sm"
+        >
+          <div className="flex items-center gap-2.5">
+            <RotateCcw size={18} className="shrink-0 text-blue-600 dark:text-blue-400" />
+            <span className="font-medium">
+              {text(
+                'Restored your last unsaved quotation progress from this browser.',
+                'تم استرجاع آخر تعديلات غير محفوظة تلقائياً من هذا المتصفح.',
+              )}
+            </span>
+          </div>
+          <div className="flex items-center gap-2">
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={discardDraft}
+              className="text-red-600 hover:text-red-700 hover:bg-red-50 dark:text-red-400 dark:hover:bg-red-950/30 border-red-200 dark:border-red-900/50"
+            >
+              {text('Start fresh', 'ابدأ من جديد')}
+            </Button>
+            <button
+              type="button"
+              onClick={() => setHasRestoredDraft(false)}
+              className="p-1.5 rounded-lg text-blue-700 dark:text-blue-300 hover:bg-blue-100 dark:hover:bg-blue-900/40 transition-colors"
+              aria-label={text('Dismiss', 'إغلاق')}
+            >
+              <X size={16} />
+            </button>
+          </div>
+        </div>
+      )}
       {feedback && (
-        <p role="status" className="rounded-xl p-4 bg-blue-50 dark:bg-blue-900/20 text-sm">
-          {feedback}
-        </p>
+        <div
+          role="alert"
+          className="flex items-start gap-3 rounded-2xl border border-amber-200 bg-amber-50/90 p-4 text-sm text-amber-900 dark:border-amber-900/40 dark:bg-amber-950/30 dark:text-amber-200 shadow-sm"
+        >
+          <AlertCircle size={18} className="shrink-0 mt-0.5 text-amber-600 dark:text-amber-400" />
+          <div className="flex-1 font-medium leading-relaxed">{feedback}</div>
+        </div>
       )}
       <div className="grid gap-6 xl:grid-cols-[222px_minmax(0,1fr)]">
-        <QuotationTimeline steps={steps} current={step} locked={locked} onSelect={goToStep} />
+        <QuotationTimeline
+          steps={steps}
+          current={step}
+          locked={locked}
+          onSelect={handleTimelineSelect}
+        />
         <div className="min-w-0 space-y-6">
           {preview ? (
             <QuotationFrame html={preview} title={text('Quotation preview', 'معاينة الكوتيشن')} />
@@ -386,8 +648,8 @@ function QuotationEditor({
                           [
                             text('Quotation total', 'إجمالي الكوتيشن'),
                             formatFinanceMoney(
-                              price?.total ?? null,
-                              content.pricing.currency,
+                              price?.total ?? (content.pricing.basePrice || '0.00'),
+                              content.pricing.currency || options.baseCurrency || 'USD',
                               isRTL ? 'ar-EG' : 'en-US',
                             ),
                           ],
@@ -419,8 +681,8 @@ function QuotationEditor({
                       </label>
                       <p className="text-sm text-gray-500">
                         {text(
-                          'Ready requires a real customer, a title, a travel date, validity and complete commercial pricing. Internal costs and notes never appear in the customer PDF or link.',
-                          'العرض الجاهز يتطلب عميلًا فعليًا وعنوانًا وتاريخ رحلة وصلاحية وتسعيرًا مكتملًا. التكاليف والملاحظات الداخلية لا تظهر في PDF أو رابط العميل.',
+                          'Save & Mark Ready marks the quotation proposal ready for the customer. Internal costs and notes never appear in the customer PDF or link.',
+                          'حفظ وتجهيز العرض يجهّز الكوتيشن للعميل. التكاليف والملاحظات الداخلية لا تظهر في PDF أو رابط العميل.',
                         )}
                       </p>
                       <Button type="button" onClick={() => void save(true)}>
@@ -437,8 +699,8 @@ function QuotationEditor({
             <p className="font-bold">
               <bdi>
                 {formatFinanceMoney(
-                  price?.total ?? null,
-                  content.pricing.currency,
+                  price?.total ?? (content.pricing.basePrice || '0.00'),
+                  content.pricing.currency || options.baseCurrency || 'USD',
                   isRTL ? 'ar-EG' : 'en-US',
                 )}
               </bdi>
@@ -453,21 +715,23 @@ function QuotationEditor({
                 type="button"
                 variant="outline"
                 disabled={locked || stepIndex === 0}
-                onClick={() => goToStep(steps[stepIndex - 1])}
+                onClick={handlePrevious}
               >
-                {text('Back', 'السابق')}
+                <ArrowLeft size={16} className={isRTL ? 'rotate-180' : ''} />
+                {text('Previous', 'السابق')}
               </Button>
-              <Button
-                type="button"
-                disabled={locked}
-                onClick={() => {
-                  if (step === 'review') void save(true);
-                  else goToStep(steps[stepIndex + 1]);
-                }}
-              >
-                {step === 'review'
-                  ? text('Save & Mark Ready', 'حفظ وتجهيز العرض')
-                  : text('Continue', 'متابعة')}
+              <Button type="button" disabled={locked} onClick={handleNext}>
+                {step === 'review' ? (
+                  <>
+                    <CheckCircle2 size={16} />
+                    {text('Save & Mark Ready', 'حفظ وتجهيز العرض')}
+                  </>
+                ) : (
+                  <>
+                    {text('Next', 'التالي')}
+                    <ArrowRight size={16} className={isRTL ? 'rotate-180' : ''} />
+                  </>
+                )}
               </Button>
             </div>
           </div>

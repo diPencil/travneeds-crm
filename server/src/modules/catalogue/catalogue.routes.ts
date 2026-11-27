@@ -12,7 +12,7 @@ import {
   readCatalogueHotel,
   readCatalogueSelection,
 } from './catalogue.repository.js';
-import { saveCatalogue } from './catalogue.service.js';
+import { deleteCatalogueEntry, saveCatalogue } from './catalogue.service.js';
 export const catalogueRouter = Router();
 catalogueRouter.use(requireSession);
 const kind = z.enum(catalogueKinds);
@@ -24,14 +24,16 @@ catalogueRouter.get('/hotels/:id/bundle', async (request, response) =>
   response.json(await readCatalogueHotel(pool, id.parse(request.params.id))),
 );
 catalogueRouter.get('/:kind', async (request, response) => {
-  const { search, page } = z
+  const { search, page, pageSize } = z
     .object({
       search: z.string().trim().max(160).default(''),
       page: z.coerce.number().int().min(1).max(10000).default(1),
+      pageSize: z.coerce.number().int().min(1).max(100).default(50),
+      sortKey: z.string().max(50).optional(),
+      sortDirection: z.enum(['asc', 'desc']).optional(),
     })
-    .strict()
     .parse(request.query);
-  response.json(await catalogueList(kind.parse(request.params.kind), search, page));
+  response.json(await catalogueList(kind.parse(request.params.kind), search, page, pageSize));
 });
 catalogueRouter.get('/:kind/:id', async (request, response) =>
   response.json(
@@ -59,3 +61,11 @@ catalogueRouter.patch('/:kind/:id', requireCsrf, async (request, response) =>
     ),
   ),
 );
+catalogueRouter.delete('/:kind/:id', requireCsrf, async (request, response) => {
+  await deleteCatalogueEntry(
+    kind.parse(request.params.kind),
+    id.parse(request.params.id),
+    response.locals.session.user,
+  );
+  response.status(204).end();
+});

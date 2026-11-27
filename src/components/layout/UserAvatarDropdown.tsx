@@ -60,11 +60,12 @@ export const UserAvatarDropdown: React.FC<UserAvatarDropdownProps> = ({ user }) 
         aria-expanded={isOpen}
         className={pickDirectionalValue(
           direction,
-          'flex items-center gap-2 p-2 rounded-lg hover:bg-gray-100 dark:hover:bg-gray-800 transition-colors',
-          'flex items-center gap-2 p-2 rounded-lg hover:bg-gray-100 dark:hover:bg-gray-800 transition-colors flex-row-reverse',
+          'flex items-center gap-2 p-1.5 rounded-2xl border border-transparent hover:border-slate-200/80 hover:bg-slate-100/75 dark:hover:bg-slate-800/60 hover:backdrop-blur-md hover:shadow-xs transition-all',
+          'flex items-center gap-2 p-1.5 rounded-2xl border border-transparent hover:border-slate-200/80 hover:bg-slate-100/75 dark:hover:bg-slate-800/60 hover:backdrop-blur-md hover:shadow-xs transition-all flex-row-reverse',
         )}
       >
         <UserAvatar
+          src={user?.avatarUrl}
           gender={user?.avatarGender}
           verified={Boolean(user)}
           alt={user?.fullName || 'Avatar'}
@@ -93,6 +94,7 @@ export const UserAvatarDropdown: React.FC<UserAvatarDropdownProps> = ({ user }) 
               )}
             >
               <UserAvatar
+                src={user?.avatarUrl}
                 gender={user?.avatarGender}
                 verified={Boolean(user)}
                 alt={user?.fullName || 'Avatar'}

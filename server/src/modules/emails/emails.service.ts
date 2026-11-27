@@ -22,7 +22,7 @@ const from =
   'FROM email_deliveries e JOIN quotation_shares s ON s.id=e.quotation_share_id JOIN quotations q ON q.id=s.quotation_id';
 export async function listEmails(
   actor: AuthUser,
-  query: { search: string; status?: EmailStatus; page: number },
+  query: { search: string; status?: EmailStatus; page: number; pageSize?: number },
 ): Promise<EmailDirectory> {
   const scope = actor.roles.includes('admin') ? '1=1' : 'e.actor_id=?';
   const scopeValues = actor.roles.includes('admin') ? [] : [actor.id];
@@ -40,12 +40,13 @@ export async function listEmails(
     values.push(query.status);
   }
   const where = clauses.join(' AND ');
+  const pageSize = query.pageSize ?? 50;
   const [[deliveries], [metricRows], [numbers]] = await Promise.all([
     pool.execute<(RowDataPacket & EmailDelivery)[]>(
       `SELECT e.id,${statusProjection} AS status,CAST(q.id AS CHAR) AS quotationId,
       q.reference AS quotationReference,e.recipient_email AS recipient,e.subject,e.created_at AS createdAt,e.finished_at AS finishedAt
-      ${from} WHERE ${where} ORDER BY e.created_at DESC,e.id LIMIT 30 OFFSET ?`,
-      [...values, (query.page - 1) * 30],
+      ${from} WHERE ${where} ORDER BY e.created_at DESC,e.id LIMIT ? OFFSET ?`,
+      [...values, pageSize, (query.page - 1) * pageSize],
     ),
     pool.execute<(RowDataPacket & { status: EmailStatus; count: string })[]>(
       `SELECT ${statusProjection} AS status,COUNT(*) AS count FROM email_deliveries e WHERE ${scope} GROUP BY 1`,
@@ -55,7 +56,7 @@ export async function listEmails(
   ]);
   const counts = { sending: 0, sent: 0, failed: 0, unknown: 0 };
   for (const row of metricRows) counts[row.status] = Number(row.count);
-  return { deliveries, counts, total: Number(numbers[0].total), pageSize: 30 };
+  return { deliveries, counts, total: Number(numbers[0].total), pageSize };
 }
 export async function emailQuotation(
   actor: AuthUser,

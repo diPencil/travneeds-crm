@@ -24,6 +24,20 @@ All require administrator sessions, configured Origin and X-CSRF-Token. Shared i
 
 Create input requires requestKey UUID, bookingId (empty for manual), billTo, customerEmail/Phone/Address, issuerAddress/Contact, currency, documentDate, optional-empty dueOn, reference, discount, taxRate, taxLabel, terms, notes and 1–100 items (description, quantity, unitPrice). Optional textual fields are empty strings. Quantity accepts up to three decimals, unit price/discount/tax rate up to two. Unit prices are capped at 9,999,999,999.99. Server recomputes totals; unknown fields including client totals are rejected. Full creation retry with the same key/payload returns the original invoice; reusing the key with different data returns 409. PATCH accepts the same business fields plus version, without requestKey. Stale drafts return 409 RECORD_CHANGED; issued changes return 409 INVOICE_IMMUTABLE. Issuance retries return the same number. Only local editor-created invoices can be modified.
 
-A supplied booking must exist in a connected source and have the same currency. Invoice items are a document snapshot and do not modify the booking value or its report totals. Issuer name/logo are taken from project settings at draft creation; all document snapshots remain stable after issue. Tax name/rate are explicit user input; no jurisdictional compliance or tax registration is assumed. Travel Bookings now supplies the Trips projection. Pending and cancelled bookings stay out of operational report metrics. Posting payments, receipt uploads, supplier invoice writes and invoice delivery remain unavailable.
+A supplied booking must exist in a connected source and have the same currency. Invoice items are a document snapshot and do not modify the booking value or its report totals. Issuer name/logo are taken from project settings at draft creation; all document snapshots remain stable after issue. Tax name/rate are explicit user input; no jurisdictional compliance or tax registration is assumed. Travel Bookings now supplies the Trips projection. Pending and cancelled bookings stay out of operational report metrics. ## Customer and Booking Payment Posting
+
+Authenticated administrators and permitted staff can record, verify, void, and refund payments, and settle supplier balances. All endpoints enforce CSRF, Origin checking, currency isolation, and transactional audit trails.
+
+| Method/path | Behavior |
+| --- | --- |
+| `POST /api/finance/payments` | Record customer receipt; creates pending payment record with `TN-PAY-XXXXXX` |
+| `POST /api/finance/payments/:id/verify` | Verify pending payment; updates status to `verified` and aggregates into paid totals |
+| `POST /api/finance/payments/:id/void` | Void pending payment; no financial impact |
+| `POST /api/finance/payments/:id/refund` | Refund verified payment; creates reverse `customer_refund` record |
+| `POST /api/finance/supplier-settlements` | Settle supplier payables via `balance_deduction` or `direct` payment |
+| `POST /api/finance/supplier-invoices` | Record a new supplier invoice with optional booking link, draft/issued status, and attachment URL |
+| `PATCH /api/finance/supplier-invoices/:id/status` | Approve draft supplier invoice to `issued` (Admin only) |
+| `POST /api/bookings/:id/cancel-settlement` | Settle booking cancellation: allocates fee and refund, issues customer refund, deducts supplier penalty, sets `is_reporting=FALSE`, and voids unissued draft invoices |
+
 
 Invoice bodies have a bounded 512 KiB parser to accommodate the capped item list; other API payloads retain their existing 16 KiB limit. Invoice operations write finance audit events in the same transaction. Print/Save PDF uses the browser print dialog, not a server PDF/email service.

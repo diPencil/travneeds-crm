@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from 'react';
 import { useParams } from 'react-router-dom';
-import { Pencil, Plus } from 'lucide-react';
+import { Pencil, Plus, Trash2 } from 'lucide-react';
 import {
   catalogueKinds,
   catalogueNames,
@@ -22,7 +22,15 @@ import { Card, CardContent } from '../../components/ui/Card';
 import { Input } from '../../components/ui/Input';
 import { Select } from '../../components/ui/Select';
 import { Button } from '../../components/ui/Button';
+import { ConfirmationModal } from '../../components/ui/ConfirmationModal';
 import { DataState } from '../../components/ui/DataState';
+import { Pagination } from '../../components/ui/Pagination';
+import {
+  TableHeaderCell,
+  TableIndexHeader,
+  TableIndexCell,
+} from '../../components/ui/TableHeaderCell';
+import { useTableSort } from '../../hooks/useTableSort';
 import { useApiResource } from '../../lib/http/useApiResource';
 import { ApiError, apiRequest } from '../../lib/http/api';
 import { QuotationImageField, QuotationLocalizedField } from '../quotations/QuotationFields';
@@ -42,21 +50,51 @@ export function CataloguePage() {
 }
 function Directory({ kind }: { kind: CatalogueKind }) {
   const { text, isRTL } = useQuotationText();
+  const { csrfToken } = useAuth();
+  const toast = useToastContext();
   const language = isRTL ? 'ar' : 'en';
   const [search, setSearch] = useState('');
   const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(50);
   const [edit, setEdit] = useState<CatalogueEntry | 'new' | null>(null);
+  const [confirmDelete, setConfirmDelete] = useState<CatalogueEntry | null>(null);
+  const [deleting, setDeleting] = useState(false);
   const options = useApiResource<QuotationOptions>('/quotations/options');
-  const list = useApiResource<{ entries: CatalogueEntry[]; hasMore: boolean }>(
-    `/catalogue/${kind}?${new URLSearchParams({ search, page: String(page) })}`,
+  const list = useApiResource<{ entries: CatalogueEntry[]; hasMore: boolean; pageSize?: number }>(
+    `/catalogue/${kind}?${new URLSearchParams({ search, page: String(page), pageSize: String(pageSize) })}`,
   );
   const bundle = useApiResource<CatalogueHotel>(
     edit && edit !== 'new' && kind === 'hotels' ? `/catalogue/hotels/${edit.id}/bundle` : null,
   );
+  const entries = list.data?.entries ?? [];
+  const { sortKey, sortDirection, toggleSort, sortedItems } = useTableSort(entries, '', 'asc', {
+    name: (item) => catalogueName(item.name, language),
+  });
   function saved() {
     setEdit(null);
     list.reload();
     options.reload();
+  }
+  async function executeDelete() {
+    if (!confirmDelete || !csrfToken) return;
+    setDeleting(true);
+    try {
+      await apiRequest(`/catalogue/${kind}/${confirmDelete.id}`, {
+        method: 'DELETE',
+        csrfToken,
+      });
+      toast.success(text('Catalogue entry deleted.', 'تم حذف سجل الكتالوج بنجاح.'));
+      setConfirmDelete(null);
+      if (edit && edit !== 'new' && edit.id === confirmDelete.id) {
+        setEdit(null);
+      }
+      list.reload();
+      options.reload();
+    } catch {
+      toast.error(text('Could not delete this entry.', 'تعذّر حذف هذا السجل.'));
+    } finally {
+      setDeleting(false);
+    }
   }
   return (
     <div className="page-container space-y-6">
@@ -88,6 +126,7 @@ function Directory({ kind }: { kind: CatalogueKind }) {
                   linkedIds={bundle.data?.options.map((option) => option.id) ?? []}
                   onSaved={saved}
                   onCancel={() => setEdit(null)}
+                  onDelete={() => setConfirmDelete(edit === 'new' ? null : edit)}
                 />
               )}
           </CardContent>
@@ -109,46 +148,125 @@ function Directory({ kind }: { kind: CatalogueKind }) {
             <table className="table-premium">
               <thead>
                 <tr>
-                  <th>{text('Name', 'الاسم')}</th>
-                  <th>{text('Details', 'التفاصيل')}</th>
-                  <th>{text('Status', 'الحالة')}</th>
+                  <TableIndexHeader />
+                  <TableHeaderCell
+                    sortable
+                    active={sortKey === 'name'}
+                    direction={sortDirection}
+                    onSort={() => toggleSort('name')}
+                  >
+                    {text('Name', 'الاسم')}
+                  </TableHeaderCell>
+                  <TableHeaderCell
+                    sortable
+                    active={sortKey === 'details'}
+                    direction={sortDirection}
+                    onSort={() => toggleSort('details')}
+                  >
+                    {text('Details', 'التفاصيل')}
+                  </TableHeaderCell>
+                  <TableHeaderCell
+                    sortable
+                    active={sortKey === 'status'}
+                    direction={sortDirection}
+                    onSort={() => toggleSort('status')}
+                  >
+                    {text('Status', 'الحالة')}
+                  </TableHeaderCell>
                   <th>{text('Actions', 'الإجراءات')}</th>
                 </tr>
               </thead>
               <tbody>
-                {list.data?.entries.map((entry) => (
+                {sortedItems.map((entry, index) => (
                   <tr key={entry.id}>
+                    <TableIndexCell index={index} page={page} pageSize={20} />
                     <td className="font-semibold" dir="auto">
                       {catalogueName(entry.name, language)}
                     </td>
                     <td>
                       {kind === 'rooms' ? (
-                        catalogueName(
-                          options.data?.catalogue.hotels.find((hotel) => hotel.id === entry.hotelId)
-                            ?.name ?? emptyLocalized(),
-                          language,
-                        ) || '—'
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span>
+                            {entry.hotelName
+                              ? catalogueName(entry.hotelName, language)
+                              : catalogueName(
+                                  options.data?.catalogue.hotels.find((h) => h.id === entry.hotelId)
+                                    ?.name ?? emptyLocalized(),
+                                  language,
+                                ) || '—'}
+                          </span>
+                          {entry.details.price && (
+                            <span className="text-xs text-slate-500 dark:text-slate-400 font-mono">
+                              •{' '}
+                              <bdi>
+                                {entry.details.price} {entry.details.currency ?? ''}
+                              </bdi>
+                            </span>
+                          )}
+                        </div>
                       ) : entry.details.rating ? (
-                        <span
-                          className="text-amber-600"
-                          aria-label={`${entry.details.rating} stars`}
-                        >
-                          {'★'.repeat(Number(entry.details.rating))}
-                        </span>
+                        <div className="flex items-center gap-2">
+                          <span
+                            className="text-amber-500 font-bold"
+                            aria-label={`${entry.details.rating} stars`}
+                          >
+                            {'★'.repeat(Number(entry.details.rating))}
+                          </span>
+                          {entry.details.destinationId && (
+                            <span className="text-xs text-slate-500">
+                              (
+                              {catalogueName(
+                                options.data?.catalogue.destinations.find(
+                                  (d) => d.id === entry.details.destinationId,
+                                )?.name ?? emptyLocalized(),
+                                language,
+                              )}
+                              )
+                            </span>
+                          )}
+                        </div>
                       ) : entry.details.price ? (
-                        <bdi>
+                        <bdi className="font-medium">
                           {entry.details.price} {entry.details.currency}
                         </bdi>
                       ) : (
                         entry.slug || '—'
                       )}
                     </td>
-                    <td>{entry.active ? text('Active', 'نشط') : text('Inactive', 'غير نشط')}</td>
                     <td>
-                      <Button type="button" variant="ghost" onClick={() => setEdit(entry)}>
-                        <Pencil size={14} />
-                        {text('Edit', 'تعديل')}
-                      </Button>
+                      <span
+                        className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-semibold ${
+                          entry.active
+                            ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-400'
+                            : 'bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-400'
+                        }`}
+                      >
+                        {entry.active ? text('Active', 'نشط') : text('Inactive', 'غير نشط')}
+                      </span>
+                    </td>
+                    <td>
+                      <div className="flex items-center gap-1">
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="sm"
+                          className="text-blue-600 hover:text-blue-800 hover:bg-blue-50 dark:hover:bg-blue-950/40"
+                          onClick={() => setEdit(entry)}
+                        >
+                          <Pencil size={14} />
+                          {text('Edit', 'تعديل')}
+                        </Button>
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="sm"
+                          className="text-rose-600 hover:text-rose-800 hover:bg-rose-50 dark:hover:bg-rose-950/40"
+                          onClick={() => setConfirmDelete(entry)}
+                        >
+                          <Trash2 size={14} />
+                          {text('Delete', 'حذف')}
+                        </Button>
+                      </div>
                     </td>
                   </tr>
                 ))}
@@ -156,23 +274,36 @@ function Directory({ kind }: { kind: CatalogueKind }) {
             </table>
           </div>
           <DataState {...list} empty={!list.data?.entries.length} retry={list.reload} />
-          {list.data && (page > 1 || list.data.hasMore) && (
-            <div className="flex items-center justify-end gap-3">
-              <Button variant="outline" disabled={page === 1} onClick={() => setPage(page - 1)}>
-                {text('Previous', 'السابق')}
-              </Button>
-              <bdi>{page}</bdi>
-              <Button
-                variant="outline"
-                disabled={!list.data.hasMore}
-                onClick={() => setPage(page + 1)}
-              >
-                {text('Next', 'التالي')}
-              </Button>
-            </div>
+          {list.data && (
+            <Pagination
+              page={page}
+              pageSize={list.data.pageSize ?? pageSize}
+              hasMore={list.data.hasMore}
+              onPage={(next) => setPage(next)}
+              onPageSize={(size) => {
+                setPageSize(size);
+                setPage(1);
+              }}
+            />
           )}
         </CardContent>
       </Card>
+      {confirmDelete && (
+        <ConfirmationModal
+          isOpen={Boolean(confirmDelete)}
+          title={text('Confirm Deletion', 'تأكيد الحذف')}
+          message={text(
+            `Are you sure you want to delete "${catalogueName(confirmDelete.name, language)}"? This cannot be undone.`,
+            `هل أنت متأكد من حذف "${catalogueName(confirmDelete.name, language)}"؟ لا يمكن التراجع عن هذا الإجراء.`,
+          )}
+          variant="danger"
+          confirmText={text('Delete', 'حذف')}
+          cancelText={text('Cancel', 'إلغاء')}
+          isLoading={deleting}
+          onClose={() => setConfirmDelete(null)}
+          onConfirm={() => void executeDelete()}
+        />
+      )}
     </div>
   );
 }
@@ -183,6 +314,7 @@ function CatalogueForm({
   linkedIds,
   onSaved,
   onCancel,
+  onDelete,
 }: {
   kind: CatalogueKind;
   entry?: CatalogueEntry;
@@ -190,6 +322,7 @@ function CatalogueForm({
   linkedIds: string[];
   onSaved: () => void;
   onCancel: () => void;
+  onDelete?: () => void;
 }) {
   const { text } = useQuotationText();
   const { csrfToken, user } = useAuth();
@@ -230,8 +363,59 @@ function CatalogueForm({
   async function save(event: FormEvent) {
     event.preventDefault();
     if (locked || !csrfToken) return;
-    const details = { ...input.details, images: input.details.images?.filter(Boolean) };
-    const data = catalogueSaveInput.safeParse({ ...input, details });
+    const allowedForKind =
+      {
+        destinations: [
+          'description',
+          'images',
+          'displayOrder',
+          'showInOneDayTours',
+          'showInDestinations',
+        ],
+        'multi-day-categories': ['description', 'images', 'displayOrder'],
+        hotels: [
+          'description',
+          'images',
+          'location',
+          'rating',
+          'supplierId',
+          'contact',
+          'destinationId',
+        ],
+        rooms: [
+          'description',
+          'adults',
+          'children',
+          'infants',
+          'mealId',
+          'board',
+          'currency',
+          'price',
+          'cost',
+        ],
+        meals: ['description'],
+        amenities: ['description'],
+        'travel-add-ons': ['description', 'price', 'currency'],
+      }[kind] ?? [];
+    const cleanDetails: Record<string, unknown> = {};
+    for (const key of allowedForKind) {
+      const val = (input.details as Record<string, unknown>)[key];
+      if (val !== undefined && val !== '' && val !== null) {
+        if (key === 'images' && Array.isArray(val)) {
+          const imgs = val.filter(Boolean);
+          if (imgs.length) cleanDetails[key] = imgs;
+        } else {
+          cleanDetails[key] = val;
+        }
+      }
+    }
+    const cleanSlug = category || destination ? (input.slug || '').trim() : '';
+    const payload = {
+      ...input,
+      slug: cleanSlug,
+      details: cleanDetails,
+    };
+    const data = catalogueSaveInput.safeParse(payload);
     if (!data.success || (room && !input.hotelId)) {
       setError(
         text('Enter a name and check the required fields.', 'أدخل الاسم وراجع الحقول المطلوبة.'),
@@ -246,22 +430,47 @@ function CatalogueForm({
         body: data.data,
         csrfToken,
       });
-      toast.success(text('Catalogue entry saved.', 'تم حفظ سجل الكتالوج.'));
+      toast.saved();
       onSaved();
     } catch (failure) {
-      setError(
-        failure instanceof ApiError && failure.code === 'CATALOGUE_DUPLICATE'
-          ? text('An entry with this name or slug already exists.', 'الاسم أو المعرّف موجود بالفعل.')
-          : failure instanceof ApiError && failure.status === 409
-            ? text(
-                'This record changed. Close the form and reopen it.',
-                'السجل اتغير. اقفل النموذج وافتحه من جديد.',
-              )
-            : text(
-                'Could not save this entry. Review the fields and try again.',
-                'تعذّر الحفظ. راجع الحقول وحاول مرة تانية.',
-              ),
-      );
+      if (failure instanceof ApiError) {
+        if (failure.code === 'CATALOGUE_DUPLICATE') {
+          setError(
+            text(
+              'An entry with this name or slug already exists.',
+              'الاسم أو المعرّف موجود بالفعل.',
+            ),
+          );
+        } else if (failure.code === 'CATALOGUE_CURRENCY_REQUIRED') {
+          setError(
+            text(
+              'Currency is required when specifying price or cost.',
+              'العملة مطلوبة عند تحديد السعر أو التكلفة.',
+            ),
+          );
+        } else if (failure.status === 409) {
+          setError(
+            text(
+              'This record changed. Close the form and reopen it.',
+              'السجل اتغير. اقفل النموذج وافتحه من جديد.',
+            ),
+          );
+        } else {
+          setError(
+            text(
+              'Could not save this entry. Review the fields and try again.',
+              'تعذّر الحفظ. راجع الحقول وحاول مرة تانية.',
+            ),
+          );
+        }
+      } else {
+        setError(
+          text(
+            'Could not save this entry. Review the fields and try again.',
+            'تعذّر الحفظ. راجع الحقول وحاول مرة تانية.',
+          ),
+        );
+      }
     } finally {
       setBusy(false);
     }
@@ -343,7 +552,12 @@ function CatalogueForm({
                 label={text('Slug (optional)', 'المعرّف النصي (اختياري)')}
                 maxLength={80}
                 value={input.slug}
-                onChange={(event) => setInput({ ...input, slug: event.target.value })}
+                onChange={(event) =>
+                  setInput({
+                    ...input,
+                    slug: event.target.value.toLowerCase().replace(/[^a-z0-9-]/g, ''),
+                  })
+                }
               />
               <Input
                 id="catalogue-order"
@@ -576,13 +790,24 @@ function CatalogueForm({
             {error}
           </p>
         )}
-        <div className="flex gap-2">
+        <div className="flex items-center gap-2">
           <Button type="submit" loading={busy}>
             {text('Save', 'حفظ')}
           </Button>
           <Button type="button" variant="outline" onClick={onCancel}>
             {text('Cancel', 'إلغاء')}
           </Button>
+          {entry && onDelete && (
+            <Button
+              type="button"
+              variant="outline"
+              className="text-rose-600 border-rose-200 hover:bg-rose-50 dark:border-rose-900/40 dark:hover:bg-rose-950/30 ms-auto"
+              onClick={onDelete}
+            >
+              <Trash2 size={14} />
+              {text('Delete', 'حذف')}
+            </Button>
+          )}
         </div>
       </fieldset>
     </form>

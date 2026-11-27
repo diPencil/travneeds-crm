@@ -23,39 +23,42 @@ export const ConfirmationModal: React.FC<ConfirmationModalProps> = ({
   onConfirm,
   title,
   message,
-  confirmText = 'Confirm',
-  cancelText = 'Cancel',
+  confirmText,
+  cancelText,
   variant = 'info',
   isLoading = false,
 }) => {
   const { isRTL, t } = useLocale();
   if (!isOpen) return null;
 
+  const resolvedConfirmText = confirmText ?? t('common.yes');
+  const resolvedCancelText = cancelText ?? t('common.no');
+
   const getVariantStyles = () => {
     switch (variant) {
       case 'danger':
         return {
-          icon: <AlertCircle className="h-6 w-6 text-red-600" />,
-          bg: 'bg-red-100',
-          button: 'bg-red-600 hover:bg-red-700',
+          icon: <AlertCircle className="h-6 w-6 text-red-600 dark:text-red-400" />,
+          bg: 'bg-red-100 dark:bg-red-950/40',
+          button: 'bg-red-600 hover:bg-red-700 text-white',
         };
       case 'warning':
         return {
-          icon: <AlertTriangle className="h-6 w-6 text-orange-600" />,
-          bg: 'bg-orange-100',
-          button: 'bg-orange-600 hover:bg-orange-700',
+          icon: <AlertTriangle className="h-6 w-6 text-amber-600 dark:text-amber-400" />,
+          bg: 'bg-amber-100 dark:bg-amber-950/40',
+          button: 'bg-amber-600 hover:bg-amber-700 text-white',
         };
       case 'success':
         return {
-          icon: <CheckCircle className="h-6 w-6 text-green-600" />,
-          bg: 'bg-green-100',
-          button: 'bg-green-600 hover:bg-green-700',
+          icon: <CheckCircle className="h-6 w-6 text-emerald-600 dark:text-emerald-400" />,
+          bg: 'bg-emerald-100 dark:bg-emerald-950/40',
+          button: 'bg-emerald-600 hover:bg-emerald-700 text-white',
         };
       default:
         return {
-          icon: <HelpCircle className="h-6 w-6 text-blue-600" />,
-          bg: 'bg-blue-100',
-          button: 'bg-blue-600 hover:bg-blue-700',
+          icon: <HelpCircle className="h-6 w-6 text-blue-600 dark:text-blue-400" />,
+          bg: 'bg-blue-100 dark:bg-blue-950/40',
+          button: 'bg-blue-600 hover:bg-blue-700 text-white',
         };
     }
   };
@@ -66,15 +69,12 @@ export const ConfirmationModal: React.FC<ConfirmationModalProps> = ({
     <div className="fixed inset-0 z-[200] overflow-y-auto">
       <div className="flex min-h-screen items-center justify-center p-4">
         {/* Backdrop */}
-        <div
-          className="fixed inset-0 bg-black/60 backdrop-blur-sm transition-opacity"
-          onClick={onClose}
-        />
+        <div className="fixed inset-0 bg-black/50 transition-opacity" onClick={onClose} />
 
         {/* Modal Content */}
         <div
           className={cn(
-            'relative w-full max-w-md transform overflow-hidden rounded-2xl bg-white dark:bg-gray-800 p-6 text-left align-middle shadow-2xl transition-all border border-gray-100 dark:border-gray-700',
+            'relative w-full max-w-md transform overflow-hidden rounded-3xl bg-white dark:bg-gray-900 p-6 text-left align-middle shadow-2xl transition-all border border-gray-100 dark:border-gray-800',
             isRTL && 'text-right',
           )}
         >
@@ -85,46 +85,46 @@ export const ConfirmationModal: React.FC<ConfirmationModalProps> = ({
             )}
           >
             <div
-              className={`flex h-12 w-12 flex-shrink-0 items-center justify-center rounded-xl ${styles.bg} dark:bg-opacity-20`}
+              className={`flex h-12 w-12 flex-shrink-0 items-center justify-center rounded-2xl ${styles.bg}`}
             >
               {styles.icon}
             </div>
             <div className="flex-1">
-              <h3 className="text-xl font-bold text-gray-900 dark:text-white mb-2">{title}</h3>
+              <h3 className="text-lg font-bold text-gray-900 dark:text-white mb-1.5">{title}</h3>
               <p className="text-sm text-gray-500 dark:text-gray-400 leading-relaxed font-medium">
                 {message}
               </p>
             </div>
             <button
               onClick={onClose}
-              className="text-gray-400 hover:text-gray-600 dark:hover:text-gray-300 transition-colors"
+              className="text-gray-400 hover:text-gray-600 dark:hover:text-gray-300 transition-colors p-1"
               aria-label={t('common.close')}
             >
-              <X size={20} />
+              <X size={18} />
             </button>
           </div>
 
           <div
             className={cn(
-              'ui-modal-actions mt-8 flex justify-end gap-3',
+              'ui-modal-actions mt-6 flex justify-end gap-3',
               isRTL && 'flex-row-reverse justify-start',
             )}
           >
             <Button
               variant="outline"
               onClick={onClose}
-              className="px-6 py-2.5 font-bold"
+              className="px-6 py-2 font-bold"
               disabled={isLoading}
             >
-              {cancelText === 'Cancel' ? t('common.cancel') : cancelText}
+              {resolvedCancelText}
             </Button>
             <Button
               onClick={onConfirm}
-              className={`px-8 py-2.5 font-bold text-white shadow-lg transition-all active:scale-95 ${styles.button}`}
+              className={`px-7 py-2 font-bold text-white shadow-md transition-all active:scale-95 ${styles.button}`}
               loading={isLoading}
               disabled={isLoading}
             >
-              {confirmText === 'Confirm' ? t('common.confirm') : confirmText}
+              {resolvedConfirmText}
             </Button>
           </div>
         </div>

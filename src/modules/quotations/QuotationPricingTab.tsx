@@ -75,17 +75,43 @@ export function QuotationPricingTab({ content, setContent, options, language }: 
       </section>
     );
   };
+  const popularCurrencies = [
+    'USD',
+    'EUR',
+    'GBP',
+    'EGP',
+    'SAR',
+    'AED',
+    'KWD',
+    'QAR',
+    'CAD',
+    'AUD',
+    'CHF',
+    'TRY',
+  ];
+
+  const availableCurrencies = [
+    ...new Set([
+      pricing.currency,
+      options.baseCurrency,
+      ...(options.currencies || []),
+      ...popularCurrencies,
+    ]),
+  ].filter((c): c is string => Boolean(c && typeof c === 'string' && /^[A-Z]{3}$/i.test(c.trim())));
+
   return (
     <div className="space-y-8">
       <div className="grid md:grid-cols-3 gap-5">
         <Select
           id="quotation-currency"
           label={text('Currency', 'العملة')}
-          value={pricing.currency}
-          onChange={(event) => update('currency', event.target.value)}
+          value={pricing.currency || options.baseCurrency || 'USD'}
+          onChange={(event) => update('currency', event.target.value.toUpperCase())}
         >
-          {[...new Set([...options.currencies, content.pricing.currency])].map((currency) => (
-            <option key={currency}>{currency}</option>
+          {availableCurrencies.map((currency) => (
+            <option key={currency} value={currency}>
+              {currency}
+            </option>
           ))}
         </Select>
         <Input

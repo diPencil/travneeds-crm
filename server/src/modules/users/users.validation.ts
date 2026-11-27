@@ -14,6 +14,7 @@ export const userDetailsInput = z
     jobTitle: z.string().trim().max(120),
     role: z.enum(['admin', 'employee']),
     avatarGender: z.enum(['male', 'female']),
+    avatarUrl: z.string().max(2097152).nullable().optional(),
     status: z.enum(['active', 'disabled']),
     dateOfBirth: z
       .union([
@@ -24,9 +25,9 @@ export const userDetailsInput = z
     nationality: z.string().trim().max(100).optional(),
     gender: z.enum(['male', 'female', 'unspecified']).optional(),
     address: z.string().trim().max(500).optional(),
-    emergencyContactName: z.string().trim().max(160).optional(),
-    emergencyContactPhone: z.string().trim().max(30).optional(),
-    emergencyRelationship: z.string().trim().max(60).optional(),
+    emergencyContactName: z.string().trim().max(160).nullable().optional(),
+    emergencyContactPhone: z.string().trim().max(30).nullable().optional(),
+    emergencyRelationship: z.string().trim().max(60).nullable().optional(),
   })
   .strict();
 export const createUserInput = userDetailsInput.extend({ password: z.string().min(12).max(128) });

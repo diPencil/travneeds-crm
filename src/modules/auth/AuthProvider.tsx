@@ -38,10 +38,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const signIn = async (email: string, password: string): Promise<AuthUser> => {
     ++requestGeneration.current;
-    const next = await apiRequest<AuthSession>('/auth/login', {
+    const next = await apiRequest<AuthSession & { portal?: boolean }>('/auth/login', {
       method: 'POST',
       body: { email, password },
     });
+    if (next.portal) {
+      window.location.href = '/portal';
+      return next.user;
+    }
     setSession(next);
     setError(null);
     setLoading(false);

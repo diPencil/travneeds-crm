@@ -10,16 +10,19 @@ const limiter = rateLimit({
   standardHeaders: 'draft-8',
   legacyHeaders: false,
 });
+const optionalStatus = z.union([z.literal(''), z.enum(emailStatuses)]);
 export const emailsRouter = Router();
 emailsRouter.use(requireSession);
 emailsRouter.get('/', async (request, response) => {
   const query = z
     .object({
       search: z.string().trim().max(120).default(''),
-      status: z.enum(emailStatuses).optional(),
+      status: optionalStatus.optional().transform((val) => val || undefined),
       page: z.coerce.number().int().min(1).max(10000).default(1),
+      pageSize: z.coerce.number().int().min(1).max(100).default(50),
+      sortKey: z.string().max(50).optional(),
+      sortDirection: z.enum(['asc', 'desc']).optional(),
     })
-    .strict()
     .parse(request.query);
   response.json(await listEmails(response.locals.session.user, query));
 });

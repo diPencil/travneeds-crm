@@ -16,11 +16,12 @@ export interface UserRow extends RowDataPacket {
   department: string | null;
   profile_version: number;
   avatar_gender: 'male' | 'female';
+  avatar_url: string | null;
 }
 
 export async function getPublicUser(id: string): Promise<AuthUser | null> {
   const [users] = await pool.execute<UserRow[]>(
-    "SELECT u.id, u.email, u.full_name, u.created_at, p.phone, p.department, COALESCE(p.avatar_gender, 'male') AS avatar_gender, COALESCE(p.version, 0) AS profile_version FROM users u LEFT JOIN user_profiles p ON p.user_id = u.id WHERE u.id = ? AND u.status = ?",
+    "SELECT u.id, u.email, u.full_name, u.created_at, p.phone, p.department, COALESCE(p.avatar_gender, 'male') AS avatar_gender, p.avatar_url AS avatar_url, COALESCE(p.version, 0) AS profile_version FROM users u LEFT JOIN user_profiles p ON p.user_id = u.id WHERE u.id = ? AND u.status = ?",
     [id, 'active'],
   );
   const user = users[0];
@@ -39,6 +40,7 @@ export async function getPublicUser(id: string): Promise<AuthUser | null> {
     department: user.department,
     profileVersion: user.profile_version,
     avatarGender: user.avatar_gender,
+    avatarUrl: user.avatar_url ?? null,
   };
 }
 

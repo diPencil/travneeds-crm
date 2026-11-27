@@ -633,6 +633,100 @@ test('supplier records persist and unknown fields are rejected', async () => {
     .expect(400);
 });
 
+test('supplier balances can be funded and adjusted, preserving exact running balances in ledger and statement', async () => {
+  const supSuffix = `sup-bal-${Date.now().toString(36)}`;
+  const supData = {
+    fullName: `Supplier ${supSuffix}`,
+    email: `${supSuffix}@example.invalid`,
+    phone: '+201000000000',
+    company: 'Tourism Partner Co',
+    category: 'Hotels',
+    contactName: 'Ahmed Partner',
+    country: 'Egypt',
+    city: 'Cairo',
+    status: 'Active',
+    notes: 'Preferred supplier',
+  };
+  const created = await write('post', '/api/crm/suppliers', employee).send(supData).expect(201);
+  const supplierId = String(created.body.id);
+
+  // 1. Fund supplier balance
+  const funded = await write('post', `/api/crm/suppliers/${supplierId}/fund`, employee)
+    .send({
+      amount: '500.00',
+      currency: 'USD',
+      transactionDate: '2026-11-20',
+      paymentMethod: 'bank_transfer',
+      externalReference: 'TXN-999',
+      notes: 'Initial prefunding deposit',
+    })
+    .expect(201);
+
+  assert.equal(funded.body.balanceBefore, '0.00');
+  assert.equal(funded.body.balanceAfter, '500.00');
+  assert.equal(funded.body.type, 'funding');
+  assert.equal(funded.body.direction, 'credit');
+
+  // 2. Adjust supplier balance (decrease by 150.00)
+  const adjusted = await write('post', `/api/crm/suppliers/${supplierId}/adjust`, employee)
+    .send({
+      amount: '-150.00',
+      currency: 'USD',
+      reason: 'Rate adjustment',
+      transactionDate: '2026-11-21',
+    })
+    .expect(201);
+
+  assert.equal(adjusted.body.balanceBefore, '500.00');
+  assert.equal(adjusted.body.balanceAfter, '350.00');
+  assert.equal(adjusted.body.type, 'adjustment');
+  assert.equal(adjusted.body.direction, 'debit');
+
+  // 3. Read Supplier File
+  const file = await request(app)
+    .get(`/api/crm/suppliers/${supplierId}/file`)
+    .set('Cookie', employee.cookie)
+    .expect(200);
+
+  assert.equal(file.body.supplier.id, supplierId);
+  const usdBal = file.body.balances.find((b: { currency: string }) => b.currency === 'USD');
+  assert.ok(usdBal);
+  assert.equal(usdBal.currentBalance, '350.00');
+  assert.equal(usdBal.totalFunded, '500.00');
+  assert.equal(usdBal.isNegative, false);
+  assert.equal(file.body.recentLedger.length, 2);
+
+  // 4. Read Supplier Statement
+  const statement = await request(app)
+    .get(
+      `/api/crm/suppliers/${supplierId}/statement?currency=USD&startDate=2026-11-01&endDate=2026-11-30`,
+    )
+    .set('Cookie', employee.cookie)
+    .expect(200);
+
+  assert.equal(statement.body.currency, 'USD');
+  assert.equal(statement.body.summary.openingBalance, '0.00');
+  assert.equal(statement.body.summary.totalCredits, '500.00');
+  assert.equal(statement.body.summary.totalDebits, '150.00');
+  assert.equal(statement.body.summary.netMovement, '350.00');
+  assert.equal(statement.body.summary.closingBalance, '350.00');
+  assert.equal(statement.body.summary.isNegative, false);
+  assert.equal(statement.body.transactions.length, 2);
+
+  // 5. Verify Supplier directory list returns balances
+  const listed = await request(app)
+    .get(`/api/crm/suppliers?search=${supSuffix}`)
+    .set('Cookie', employee.cookie)
+    .expect(200);
+
+  assert.ok(listed.body.records[0].balances);
+  const listUsd = listed.body.records[0].balances.find(
+    (b: { currency: string }) => b.currency === 'USD',
+  );
+  assert.ok(listUsd);
+  assert.equal(listUsd.available, '350.00');
+});
+
 test('invitations are hashed, single-use and create genuine login accounts', async () => {
   const invitedEmail = `invite-${suffix}@example.invalid`;
   const invitation = await write('post', '/api/users/invitations')
@@ -1727,8 +1821,12 @@ test('exchange rates persist with versions and conversions never invent missing 
     .send({ baseCurrency: 'USD', quoteCurrency: 'EGP', amount: '12.34' })
     .expect(200);
   assert.equal(converted.body.convertedAmount, '620.09');
-  await write('post', '/api/settings/currencies/convert')
+  const inverseConverted = await write('post', '/api/settings/currencies/convert')
     .send({ baseCurrency: 'EGP', quoteCurrency: 'USD', amount: '1.00' })
+    .expect(200);
+  assert.equal(inverseConverted.body.convertedAmount, '0.02');
+  await write('post', '/api/settings/currencies/convert')
+    .send({ baseCurrency: 'JPY', quoteCurrency: 'USD', amount: '1.00' })
     .expect(409);
   await write('post', '/api/settings/currencies')
     .send({ ...rate, version: 1, rate: '0' })
@@ -1967,4 +2065,46 @@ test('concurrent administrator demotions cannot remove the last active administr
     "SELECT COUNT(*) AS total FROM users u JOIN user_roles r ON r.user_id = u.id WHERE u.status = 'active' AND r.role_code = 'admin'",
   );
   assert.equal(Number(admins[0].total), 1);
+});
+
+test('staff can send a direct inbox message to a customer and link conversation', async () => {
+  const [activeAdmins] = await pool.query<RowDataPacket[]>(
+    "SELECT u.email FROM users u JOIN user_roles r ON r.user_id = u.id WHERE u.status = 'active' AND r.role_code = 'admin' LIMIT 1",
+  );
+  const staff = await signIn(activeAdmins[0].email);
+  const customerMatch = await write('post', '/api/crm/customers', staff)
+    .send({
+      ...customer,
+      fullName: `Message Customer ${suffix}`,
+    })
+    .expect(201);
+
+  const requestKey = randomUUID();
+  const res = await write('post', `/api/inbox/customers/${customerMatch.body.id}/messages`, staff)
+    .send({ body: 'Hello customer from CRM!', requestKey })
+    .expect(201);
+
+  assert.ok(res.body.threadId);
+  assert.ok(res.body.messageId);
+  assert.equal(res.body.delivery, 'sent');
+
+  const dup = await write('post', `/api/inbox/customers/${customerMatch.body.id}/messages`, staff)
+    .send({ body: 'Hello customer from CRM!', requestKey })
+    .expect(201);
+  assert.equal(dup.body.messageId, res.body.messageId);
+
+  const thread = await request(app)
+    .get(`/api/inbox/${res.body.threadId}`)
+    .set('Cookie', staff.cookie)
+    .expect(200);
+  assert.equal(thread.body.customerId, String(customerMatch.body.id));
+  assert.equal(thread.body.channel, 'web');
+
+  const messages = await request(app)
+    .get(`/api/inbox/${res.body.threadId}/messages`)
+    .set('Cookie', staff.cookie)
+    .expect(200);
+  assert.equal(messages.body.messages.length, 1);
+  assert.equal(messages.body.messages[0].body, 'Hello customer from CRM!');
+  assert.equal(messages.body.messages[0].direction, 'outgoing');
 });

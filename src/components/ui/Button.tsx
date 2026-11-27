@@ -23,10 +23,13 @@ export const Button: React.FC<ButtonProps> = ({
     'ui-button inline-flex items-center justify-center gap-2 rounded-xl font-bold transition-all duration-300 focus:outline-none focus:ring-2 focus:ring-offset-2 hover:-translate-y-0.5 hover:shadow-md';
 
   const variants = {
-    primary: 'bg-blue-600 text-white hover:bg-blue-700 focus:ring-blue-500',
+    primary:
+      'bg-blue-600 text-white hover:bg-blue-700 focus:ring-blue-500 shadow-xs hover:shadow-md hover:shadow-blue-500/20',
     secondary: 'bg-gray-600 text-white hover:bg-gray-700 focus:ring-gray-500',
-    outline: 'border border-gray-300 bg-white text-gray-700 hover:bg-gray-50 focus:ring-blue-500',
-    ghost: 'text-gray-700 hover:bg-gray-100 focus:ring-gray-500',
+    outline:
+      'border border-slate-200/90 dark:border-gray-700/80 bg-white/70 dark:bg-gray-800/70 backdrop-blur-md text-gray-700 dark:text-gray-200 hover:bg-white dark:hover:bg-gray-800 hover:border-slate-300 dark:hover:border-gray-600 hover:shadow-sm focus:ring-blue-500',
+    ghost:
+      'text-gray-700 dark:text-gray-200 border border-transparent hover:bg-slate-100/75 dark:hover:bg-slate-800/60 hover:backdrop-blur-md hover:border-slate-200/80 dark:hover:border-slate-700/60 hover:shadow-xs focus:ring-gray-500',
     danger: 'bg-red-600 text-white hover:bg-red-700 focus:ring-red-500',
   };
 
@@ -49,6 +52,7 @@ export const Button: React.FC<ButtonProps> = ({
 
   return (
     <button
+      type={props.type ?? 'button'}
       title={props.title || (defaultTitle ? defaultTitle : undefined)}
       className={cn(
         baseStyles,

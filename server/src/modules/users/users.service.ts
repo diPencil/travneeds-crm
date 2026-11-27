@@ -45,6 +45,7 @@ export async function readManagedUsers(id?: string): Promise<ManagedUser[]> {
   >(
     `SELECT u.id, u.full_name AS fullName, u.email, u.status, u.version, u.created_at AS createdAt,
     COALESCE(u.last_login_at, (SELECT MAX(created_at) FROM audit_events WHERE actor_id = u.id AND action = 'auth.login')) AS lastLoginAt, p.phone, p.department, p.job_title AS jobTitle, COALESCE(p.avatar_gender, 'male') AS avatarGender,
+    p.avatar_url AS avatarUrl,
     COALESCE(p.version, 0) AS profileVersion,
     (SELECT GROUP_CONCAT(role_code ORDER BY role_code) FROM user_roles WHERE user_id = u.id) AS roleCodes,
     (SELECT COUNT(*) FROM auth_sessions WHERE user_id = u.id AND expires_at > UTC_TIMESTAMP(6)) AS activeSessions
@@ -93,6 +94,7 @@ async function savePersonalFields(
     emergencyContactName: 'emergency_contact_name',
     emergencyContactPhone: 'emergency_contact_phone',
     emergencyRelationship: 'emergency_relationship',
+    avatarUrl: 'avatar_url',
   } as const;
   const provided = (Object.keys(columns) as (keyof typeof columns)[]).filter(
     (key) => input[key] !== undefined,
@@ -118,13 +120,14 @@ export async function createUser(input: z.infer<typeof createUserInput>, actor: 
         input.role,
       ]);
       await connection.execute(
-        'INSERT INTO user_profiles (user_id, phone, department, job_title, avatar_gender) VALUES (?, ?, ?, ?, ?)',
+        'INSERT INTO user_profiles (user_id, phone, department, job_title, avatar_gender, avatar_url) VALUES (?, ?, ?, ?, ?, ?)',
         [
           id,
           input.phone || null,
           input.department || null,
           input.jobTitle || null,
           input.avatarGender,
+          input.avatarUrl || null,
         ],
       );
       await recordUserEvent(connection, actor, 'users.created', id);
@@ -175,14 +178,15 @@ export async function updateUser(
         input.role,
       ]);
       await connection.execute(
-        `INSERT INTO user_profiles (user_id, phone, department, job_title, avatar_gender) VALUES (?, ?, ?, ?, ?)
-      ON DUPLICATE KEY UPDATE phone = VALUES(phone), department = VALUES(department), job_title = VALUES(job_title), avatar_gender = VALUES(avatar_gender), version = version + 1`,
+        `INSERT INTO user_profiles (user_id, phone, department, job_title, avatar_gender, avatar_url) VALUES (?, ?, ?, ?, ?, ?)
+      ON DUPLICATE KEY UPDATE phone = VALUES(phone), department = VALUES(department), job_title = VALUES(job_title), avatar_gender = VALUES(avatar_gender), avatar_url = VALUES(avatar_url), version = version + 1`,
         [
           id,
           input.phone || null,
           input.department || null,
           input.jobTitle || null,
           input.avatarGender,
+          input.avatarUrl || null,
         ],
       );
       if (input.status === 'disabled' || roleChanged)
@@ -269,4 +273,64 @@ export async function acceptInvitation(token: string, password: string) {
       await recordUserEvent(connection, id, 'users.invitation_accepted', id);
     }),
   );
+}
+
+export async function readRolePermissions(): Promise<
+  Record<string, 'granted' | 'admin_only' | 'not_granted'>
+> {
+  const [rows] = await pool.query<
+    (RowDataPacket & {
+      module_id: string;
+      action_id: string;
+      status: 'granted' | 'admin_only' | 'not_granted';
+    })[]
+  >('SELECT module_id, action_id, status FROM system_role_permissions');
+  const result: Record<string, 'granted' | 'admin_only' | 'not_granted'> = {};
+  for (const row of rows) {
+    result[`${row.module_id}:${row.action_id}`] = row.status;
+  }
+  return result;
+}
+
+export async function saveRolePermissions(
+  permissions: Record<string, 'granted' | 'admin_only' | 'not_granted'>,
+  actorId: string,
+): Promise<Record<string, 'granted' | 'admin_only' | 'not_granted'>> {
+  await transaction(async (connection) => {
+    for (const [key, status] of Object.entries(permissions)) {
+      const parts = key.split(':');
+      if (parts.length !== 2) continue;
+      const [moduleId, actionId] = parts;
+      await connection.execute(
+        `INSERT INTO system_role_permissions (module_id, action_id, status, updated_by)
+         VALUES (?, ?, ?, ?)
+         ON DUPLICATE KEY UPDATE status = VALUES(status), updated_by = VALUES(updated_by)`,
+        [moduleId, actionId, status, actorId],
+      );
+    }
+    await writeAuditEvent(connection, {
+      actorId,
+      action: 'users.roles.update',
+      entityType: 'role_permissions',
+      entityId: 'matrix',
+      module: 'users',
+    });
+  });
+  return readRolePermissions();
+}
+
+export async function resetRolePermissions(
+  actorId: string,
+): Promise<Record<string, 'granted' | 'admin_only' | 'not_granted'>> {
+  await transaction(async (connection) => {
+    await connection.execute('DELETE FROM system_role_permissions');
+    await writeAuditEvent(connection, {
+      actorId,
+      action: 'users.roles.reset',
+      entityType: 'role_permissions',
+      entityId: 'matrix',
+      module: 'users',
+    });
+  });
+  return {};
 }

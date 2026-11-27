@@ -1,5 +1,8 @@
-import { ArrowLeft, Briefcase, FileText, Mail, MessageSquare, Pencil, Plus } from 'lucide-react';
+import { useState } from 'react';
+import { Briefcase, FileText, Mail, MessageSquare, Pencil, Plus, Building2 } from 'lucide-react';
 import { Link, useParams, useSearchParams } from 'react-router-dom';
+import { useAuth } from '../auth/useAuth';
+import { CorporatePortalCard } from './CorporatePortalCard';
 import {
   customerFileSections,
   type CustomerFileOverview,
@@ -11,11 +14,14 @@ import { PageHeader } from '../../components/ui/PageHeader';
 import { StatCard } from '../../components/ui/StatCard';
 import { StatusBadge } from '../../components/ui/StatusBadge';
 import { useApiResource } from '../../lib/http/useApiResource';
+import { useToastContext } from '../../hooks/useToastContext';
 import { getIntlLocale } from '../../localization/config';
 import { formatDate, formatNumber } from '../../utils/format';
 import { crmLabel } from '../crm/crm.labels';
 import { useQuotationText } from '../quotations/quotation.labels';
 import { CustomerFileHistory } from './CustomerFileHistory';
+import { formatCountryName } from '../../components/ui/countries';
+import { SendMessageModal } from '../crm/SendMessageModal';
 
 const sections = {
   timeline: ['Timeline', 'التسلسل الزمني'],
@@ -31,7 +37,10 @@ const sections = {
 export function CustomerFilePage() {
   const { id } = useParams();
   const [params] = useSearchParams();
+  const { user } = useAuth();
   const { text, locale, isRTL } = useQuotationText();
+  const toast = useToastContext();
+  const [messageModalOpen, setMessageModalOpen] = useState(false);
   const resource = useApiResource<CustomerFileOverview>(
     id ? `/crm/customers/${encodeURIComponent(id)}/file` : null,
   );
@@ -40,7 +49,7 @@ export function CustomerFilePage() {
   if (!data)
     return (
       <>
-        <PageHeader title={currentFile} />
+        <PageHeader back="/customers" title={currentFile} />
         <DataState {...resource} retry={resource.reload} />
       </>
     );
@@ -62,7 +71,7 @@ export function CustomerFilePage() {
     [text('Email', 'البريد الإلكتروني'), customer.email],
     [text('Phone', 'الهاتف'), customer.phone],
     [text('Company', 'الشركة'), customer.company],
-    [text('Nationality', 'الجنسية'), customer.nationality],
+    [text('Nationality', 'الجنسية'), formatCountryName(customer.nationality, isRTL)],
     [text('Account owner', 'المسؤول'), customer.assignedName],
     [text('Added on', 'تاريخ الإضافة'), formatDate(customer.createdAt, { locale })],
   ];
@@ -70,15 +79,30 @@ export function CustomerFilePage() {
   return (
     <div className="space-y-6 pb-8">
       <PageHeader
+        back="/customers"
         title={customer.fullName}
-        description={`${currentFile} · CUST-${customer.id}`}
+        description={`${currentFile} · ${customer.referenceCode || `TN-CU-${customer.id}`}`}
         className="mb-0"
         actions={
           <div className="flex flex-wrap gap-2">
-            <Link to="/customers" className={linkStyle}>
-              <ArrowLeft size={16} className={isRTL ? 'rotate-180' : ''} aria-hidden="true" />
-              {text('Customers', 'العملاء')}
-            </Link>
+            {!customer.archivedAt &&
+              customer.type === 'Corporate' &&
+              user?.roles.includes('admin') && (
+                <button
+                  type="button"
+                  onClick={() => window.open(`/portal?previewCustomerId=${customer.id}`, '_blank')}
+                  className={linkStyle}
+                  title={text('Login as Corporate', 'فتح البوابة كعميل')}
+                >
+                  <Building2 size={16} aria-hidden="true" />{' '}
+                  {text('Login as Corporate', 'فتح البوابة كعميل')}
+                </button>
+              )}
+            {!customer.archivedAt && (
+              <button type="button" onClick={() => setMessageModalOpen(true)} className={linkStyle}>
+                <MessageSquare size={16} aria-hidden="true" /> {text('Send message', 'إرسال رسالة')}
+              </button>
+            )}
             {!customer.archivedAt && (
               <Link to={`${url}/edit`} className={linkStyle}>
                 <Pencil size={16} aria-hidden="true" /> {text('Edit profile', 'تعديل البيانات')}
@@ -175,6 +199,15 @@ export function CustomerFilePage() {
         </CardContent>
       </Card>
 
+      {customer.type === 'Corporate' && (
+        <CorporatePortalCard
+          customerId={customer.id}
+          customerName={customer.company || customer.fullName}
+          customerEmail={customer.email}
+          isArchived={Boolean(customer.archivedAt)}
+        />
+      )}
+
       <Card className="min-w-0 rounded-3xl border-0 shadow-sm">
         <CardContent className="space-y-4 p-5 sm:p-6">
           <nav aria-label={currentFile} className="flex flex-wrap gap-1.5">
@@ -206,6 +239,30 @@ export function CustomerFilePage() {
           />
         </CardContent>
       </Card>
+      {messageModalOpen && (
+        <SendMessageModal
+          isOpen={messageModalOpen}
+          customer={{
+            id: String(customer.id),
+            fullName: customer.fullName,
+            email: customer.email ?? undefined,
+            phone: customer.phone ?? undefined,
+          }}
+          onClose={() => setMessageModalOpen(false)}
+          onSuccess={(threadId) => {
+            setMessageModalOpen(false);
+            toast.success(
+              isRTL ? 'تم إرسال الرسالة بنجاح' : 'Message sent successfully',
+              isRTL ? 'تم إنشاء المحادثة في صندوق المحادثات.' : 'Conversation updated in inbox.',
+              8000,
+              {
+                label: isRTL ? 'عرض في صندوق المحادثات' : 'Review in Inbox',
+                href: `/inbox?thread=${threadId}`,
+              },
+            );
+          }}
+        />
+      )}
     </div>
   );
 }

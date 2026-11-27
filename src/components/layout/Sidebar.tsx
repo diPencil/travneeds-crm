@@ -1,6 +1,6 @@
 import { catalogueKinds } from '../../../shared/catalogue/catalogue-kinds';
 import React, { useEffect, useState } from 'react';
-import { NavLink, useLocation, useNavigate } from 'react-router-dom';
+import { Link, NavLink, useLocation, useNavigate } from 'react-router-dom';
 import {
   CalendarCheck,
   ChevronDown,
@@ -86,6 +86,7 @@ const navigationGroups: NavGroup[] = [
         href: '/customers',
         subItems: [
           { id: 'all-customers', labelKey: 'crm.nav.allCustomers', href: '/customers' },
+          { id: 'individual', labelKey: 'crm.nav.individual', href: '/customers/individual' },
           { id: 'corporate', labelKey: 'crm.nav.corporate', href: '/customers/corporate' },
           { id: 'new-customer', labelKey: 'crm.nav.newCustomer', href: '/customers/new' },
         ],
@@ -254,17 +255,30 @@ export const Sidebar: React.FC<SidebarProps> = ({
         )}
       >
         <div className="h-20 flex items-center justify-between px-6 bg-white dark:bg-gray-900 border-0">
-          <div className="flex flex-col overflow-hidden">
-            {!isCollapsed && (
-              <>
-                <img
-                  src={branding?.logoUrl ?? '/logo.png'}
-                  alt={branding?.projectName ?? t('app.name')}
-                  className="h-10 w-auto object-contain"
-                />
-              </>
+          <Link
+            to="/"
+            onClick={() => {
+              if (isOpen) onToggle();
+            }}
+            className="flex flex-col overflow-hidden cursor-pointer transition-opacity hover:opacity-85 outline-none focus:outline-none focus:ring-0 focus-visible:outline-none focus-visible:ring-0 select-none border-0"
+            title={t('nav.dashboard')}
+          >
+            {!isCollapsed ? (
+              <img
+                src={branding?.logoUrl ?? '/logo.png'}
+                alt={branding?.projectName ?? t('app.name')}
+                className="h-10 w-auto object-contain select-none pointer-events-none"
+                draggable={false}
+              />
+            ) : (
+              <img
+                src={branding?.faviconUrl ?? '/favicon.ico'}
+                alt={branding?.projectName ?? t('app.name')}
+                className="h-8 w-8 object-contain select-none pointer-events-none"
+                draggable={false}
+              />
             )}
-          </div>
+          </Link>
           <button
             onClick={onCollapseToggle}
             aria-label={t('workspace.toggleSidebar')}
@@ -341,24 +355,29 @@ export const Sidebar: React.FC<SidebarProps> = ({
                               type="button"
                               aria-label={t(item.labelKey)}
                               aria-expanded={!isCollapsed && isMenuOpen}
-                              onClick={(e) =>
-                                isCollapsed ? navigate(item.href) : toggleMenu(item.id, e)
-                              }
+                              onClick={() => {
+                                if (isCollapsed) {
+                                  navigate(item.href);
+                                } else {
+                                  toggleMenu(item.id);
+                                }
+                              }}
                               className={cn(
-                                'flex flex-1 items-center text-start h-11 px-4 rounded-2xl transition-all duration-300 cursor-pointer focus:outline-none focus:ring-2 focus:ring-blue-500',
+                                'flex flex-1 items-center justify-between text-start h-11 px-4 rounded-2xl cursor-pointer select-none group/item glass-item w-full',
                                 isParentActive
-                                  ? 'bg-blue-50 text-blue-500 dark:bg-blue-600/20 dark:text-blue-400'
-                                  : 'text-gray-500 hover:bg-gray-50 dark:hover:bg-gray-800/50 hover:text-gray-900 dark:hover:text-white',
+                                  ? 'glass-item-active'
+                                  : 'text-gray-600 dark:text-gray-400 hover:text-gray-900 dark:hover:text-white',
                                 isCollapsed && 'justify-center px-0 w-10 mx-auto',
                               )}
                             >
-                              {content}
+                              <div className="flex items-center min-w-0 flex-1">{content}</div>
                               {!isCollapsed && (
                                 <ChevronDown
                                   size={14}
                                   className={cn(
-                                    'text-gray-400 transition-transform duration-200',
-                                    isMenuOpen ? 'rotate-180' : '',
+                                    'transition-transform duration-200 text-gray-400 group-hover:text-gray-600 dark:group-hover:text-gray-300 flex-shrink-0',
+                                    pickDirectionalValue(direction, 'ml-2', 'mr-2'),
+                                    isMenuOpen && 'rotate-180 text-blue-500 dark:text-blue-400',
                                   )}
                                 />
                               )}
@@ -369,10 +388,10 @@ export const Sidebar: React.FC<SidebarProps> = ({
                               end={item.href === '/'}
                               className={({ isActive }) =>
                                 cn(
-                                  'flex flex-1 items-center h-11 px-4 rounded-2xl transition-all duration-300',
+                                  'flex flex-1 items-center h-11 px-4 rounded-2xl select-none glass-item',
                                   isActive
-                                    ? 'bg-blue-50 text-blue-500 dark:bg-blue-600/20 dark:text-blue-400'
-                                    : 'text-gray-500 hover:bg-gray-50 dark:hover:bg-gray-800/50 hover:text-gray-900 dark:hover:text-white',
+                                    ? 'glass-item-active'
+                                    : 'text-gray-600 dark:text-gray-400 hover:text-gray-900 dark:hover:text-white',
                                   isCollapsed && 'justify-center px-0 w-10 mx-auto',
                                 )
                               }
@@ -413,10 +432,10 @@ export const Sidebar: React.FC<SidebarProps> = ({
                                 end={true}
                                 className={({ isActive }) =>
                                   cn(
-                                    'flex items-center h-9 px-4 rounded-xl text-[12.5px] font-medium transition-all duration-300',
+                                    'flex items-center h-9 px-4 rounded-xl text-[12.5px] font-medium glass-subitem',
                                     isActive && !subItem.state
-                                      ? 'text-blue-500 bg-blue-50/50 dark:bg-blue-600/10'
-                                      : 'text-gray-500 hover:text-gray-900 dark:hover:text-white hover:bg-gray-50 dark:hover:bg-gray-800/30',
+                                      ? 'glass-subitem-active'
+                                      : 'text-gray-500 dark:text-gray-400 hover:text-gray-900 dark:hover:text-white',
                                   )
                                 }
                                 onClick={() => {
@@ -444,6 +463,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
         >
           <div className={cn('flex items-center gap-3', isCollapsed && 'justify-center gap-0')}>
             <UserAvatar
+              src={user?.avatarUrl}
               alt={user?.fullName || 'Avatar'}
               gender={user?.avatarGender}
               verified={Boolean(user)}

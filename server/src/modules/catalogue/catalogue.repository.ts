@@ -18,6 +18,10 @@ function toEntry(row: RowDataPacket): CatalogueEntry {
     name: { en: row.name_en, ar: row.name_ar },
     slug: row.slug ?? '',
     hotelId: row.hotel_id,
+    hotelName:
+      row.hotel_name_en || row.hotel_name_ar
+        ? { en: row.hotel_name_en ?? '', ar: row.hotel_name_ar ?? '' }
+        : undefined,
     details: {
       ...JSON.parse(row.details),
       ...(row.price_currency ? { currency: row.price_currency } : {}),
@@ -30,22 +34,54 @@ function toEntry(row: RowDataPacket): CatalogueEntry {
 }
 export async function readCatalogueEntry(db: Db, id: string, kind?: CatalogueKind) {
   const [rows] = await db.execute<RowDataPacket[]>(
-    `SELECT ${fields} FROM travel_catalogue WHERE id=? AND (? IS NULL OR kind=?)`,
+    `SELECT c.id, c.kind, c.name_en, c.name_ar, c.slug, c.hotel_id, c.details,
+            c.price_currency, c.price_amount, c.cost_amount, c.version, c.active,
+            h.name_en AS hotel_name_en, h.name_ar AS hotel_name_ar
+     FROM travel_catalogue c
+     LEFT JOIN travel_catalogue h ON h.id = c.hotel_id
+     WHERE c.id=? AND (? IS NULL OR c.kind=?)`,
     [id, kind ?? null, kind ?? null],
   );
   if (!rows[0]) throw new HttpError(404, 'CATALOGUE_NOT_FOUND');
   return toEntry(rows[0]);
 }
-export async function catalogueList(kind: CatalogueKind, search: string, page: number) {
-  const pattern = `%${search.replace(/[!%_]/g, '!$&')}%`;
-  const where =
-    "WHERE kind=? AND (name_en LIKE ? ESCAPE '!' OR name_ar LIKE ? ESCAPE '!' OR slug LIKE ? ESCAPE '!')";
+export async function catalogueList(
+  kind: CatalogueKind,
+  search: string,
+  page: number,
+  pageSize = 50,
+) {
+  const trimmed = search.trim();
+  const isRoom = kind === 'rooms';
+  let where = 'WHERE c.kind=?';
+  const params: (string | number)[] = [kind];
+  if (trimmed) {
+    const pattern = `%${trimmed.replace(/[!%_]/g, '!$&')}%`;
+    where += isRoom
+      ? " AND (c.name_en LIKE ? ESCAPE '!' OR c.name_ar LIKE ? ESCAPE '!' OR c.slug LIKE ? ESCAPE '!' OR h.name_en LIKE ? ESCAPE '!' OR h.name_ar LIKE ? ESCAPE '!')"
+      : " AND (c.name_en LIKE ? ESCAPE '!' OR c.name_ar LIKE ? ESCAPE '!' OR c.slug LIKE ? ESCAPE '!')";
+    if (isRoom) {
+      params.push(pattern, pattern, pattern, pattern, pattern);
+    } else {
+      params.push(pattern, pattern, pattern);
+    }
+  }
+  params.push(pageSize + 1, (page - 1) * pageSize);
   const [rows] = await pool.execute<RowDataPacket[]>(
-    `SELECT ${fields} FROM travel_catalogue ${where} ORDER BY active DESC,
-    COALESCE(CAST(JSON_VALUE(details,'$.displayOrder') AS UNSIGNED),999999),name_en,name_ar,id LIMIT 31 OFFSET ?`,
-    [kind, pattern, pattern, pattern, (page - 1) * 30],
+    `SELECT c.id, c.kind, c.name_en, c.name_ar, c.slug, c.hotel_id, c.details,
+            c.price_currency, c.price_amount, c.cost_amount, c.version, c.active,
+            h.name_en AS hotel_name_en, h.name_ar AS hotel_name_ar
+     FROM travel_catalogue c
+     LEFT JOIN travel_catalogue h ON h.id = c.hotel_id
+     ${where} ORDER BY c.active DESC,
+     COALESCE(CAST(JSON_VALUE(c.details,'$.displayOrder') AS UNSIGNED),999999),c.name_en,c.name_ar,c.id LIMIT ? OFFSET ?`,
+    params,
   );
-  return { entries: rows.slice(0, 30).map(toEntry), hasMore: rows.length > 30 };
+  return {
+    entries: rows.slice(0, pageSize).map(toEntry),
+    hasMore: rows.length > pageSize,
+    pageSize,
+  };
 }
 export async function readCatalogueSelection(): Promise<CatalogueSelection> {
   const [rows] = await pool.query<

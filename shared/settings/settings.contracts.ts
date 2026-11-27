@@ -6,10 +6,13 @@ export interface BrandingSettings {
   primaryColor: string;
   logoUrl: string;
   faviconUrl: string;
+  defaultLanguage?: 'en' | 'ar';
+  defaultTheme?: 'light' | 'dark';
 }
 
 export interface ProjectSettings extends BrandingSettings {
   baseCurrency: string;
+  defaultDisplayCurrency?: string;
   version: number;
 }
 

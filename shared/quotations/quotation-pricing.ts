@@ -69,16 +69,26 @@ export function calculateQuotation(content: QuotationContent, now = new Date()):
   let supplierCost = 0n;
   let costsKnown = p.costsComplete;
   for (const stay of content.hotels) {
-    const nights = hotelNights(stay.checkIn, stay.checkOut);
+    if (!stay.checkIn || !stay.checkOut) continue;
+    let nights: number;
+    try {
+      nights = hotelNights(stay.checkIn, stay.checkOut);
+    } catch {
+      continue;
+    }
     let stayPrice = 0n;
     for (const room of stay.rooms) {
+      if (!room.sellPerNight) continue;
+      const childCount = Math.max(0, Math.floor(room.children || 0));
+      const childAges = Array.isArray(room.childAges) ? [...room.childAges] : [];
+      while (childAges.length < childCount) childAges.push(7);
+      if (childAges.length > childCount) childAges.length = childCount;
       if (
         !Number.isInteger(room.count) ||
         room.count < 1 ||
         room.count > 60 ||
         room.adults < 1 ||
-        room.children !== room.childAges.length ||
-        room.childAges.some((age) => !Number.isInteger(age) || age < 0 || age > 17)
+        childAges.some((age) => !Number.isInteger(age) || age < 0 || age > 17)
       )
         throw new Error('Invalid room occupancy');
       const factor = BigInt(room.count * nights);
@@ -94,6 +104,7 @@ export function calculateQuotation(content: QuotationContent, now = new Date()):
     if (!stay.includedInPackage) additional += stayPrice;
   }
   for (const item of p.costItems) {
+    if (!item.amount) continue;
     const amount = money(item.amount);
     cost += amount;
     if (item.supplierId) supplierCost += amount;

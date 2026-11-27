@@ -10,6 +10,7 @@ export const escapeQuotationHtml = (value: unknown) =>
       ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[character] ??
       character,
   );
+
 export function quotationDocumentHtml(
   document: QuotationDocument,
   locale: 'en' | 'ar',
@@ -29,59 +30,117 @@ export function quotationDocumentHtml(
     e(formatFinanceMoney(amount, c.pricing.currency, ar ? 'ar-EG' : 'en-US'));
   const image = (id: string, alt = '', className = '') =>
     images[id] ? `<img src="${e(images[id])}" alt="${e(alt)}" class="${className}">` : '';
-  const lines = (content: LocalizedContent) =>
-    `<ul class="q-list">${value(content)
-      .split('\n')
-      .map((line) => line.trim())
-      .filter(Boolean)
-      .map((line) => `<li>${e(line)}</li>`)
-      .join('')}</ul>`;
+
+  const formatDayBadge = (dayValue: string, index: number) => {
+    const trimmed = (dayValue || '').trim();
+    if (!trimmed || /^\d+$/.test(trimmed)) {
+      const num = trimmed ? Number(trimmed) : index + 1;
+      const pad = num < 10 ? `0${num}` : `${num}`;
+      return ar ? `اليوم ${pad}` : `DAY ${pad}`;
+    }
+    return trimmed;
+  };
+
   const section = (id: string, title: string, html: string) =>
     `<section class="q-section" id="${id}"><h2>${title}</h2>${html}</section>`;
+
   const types = {
     'one-day-tours': text('One Day Tour', 'رحلة يوم واحد'),
     'multi-days-tours': text('Multi-Day Journey', 'رحلة متعددة الأيام'),
     'nile-cruises': text('Nile Cruise', 'نايل كروز'),
     'shore-excursions': text('Shore Excursion', 'رحلة من الميناء'),
   };
+
+  // Hero Gallery with senior developer multi-image handling
   const gallery = c.gallery.filter((item) => images[item.mediaId]);
-  const hero = gallery.length
-    ? `<div class="q-gallery">${image(gallery[0].mediaId, value(gallery[0].alt), 'q-cover')}<div class="q-gallery-side">${gallery
-        .slice(1, 3)
-        .map((item) => image(item.mediaId, value(item.alt)))
-        .join('')}</div></div>`
-    : '';
+  let hero = '';
+  if (gallery.length >= 3) {
+    hero = `<div class="q-gallery q-gallery-3">${image(gallery[0].mediaId, value(gallery[0].alt), 'q-cover')}<div class="q-gallery-side">${gallery
+      .slice(1, 3)
+      .map((item) => image(item.mediaId, value(item.alt)))
+      .join('')}</div></div>`;
+  } else if (gallery.length === 2) {
+    hero = `<div class="q-gallery q-gallery-2">${gallery
+      .map((item) => image(item.mediaId, value(item.alt), 'q-cover-half'))
+      .join('')}</div>`;
+  } else if (gallery.length === 1) {
+    hero = `<div class="q-gallery q-gallery-1">${image(gallery[0].mediaId, value(gallery[0].alt), 'q-cover-full')}</div>`;
+  } else if (images[c.highlightImage]) {
+    hero = `<div class="q-gallery q-gallery-1">${image(c.highlightImage, value(c.title), 'q-cover-full')}</div>`;
+  }
+
   const facts = [
     [text('Duration', 'المدة'), plain(c.duration)],
     [text('Group size', 'حجم المجموعة'), plain(c.groupSize)],
     [text('Travel style', 'نمط الرحلة'), plain(c.travelStyle)],
     [text('Destination', 'الوجهة'), plain(c.destination)],
   ];
+
   const overview = value(c.overview)
     ? section(
         'overview',
-        text('Overview', 'نظرة عامة'),
+        text('Overview & Experience', 'نظرة عامة وتجربة الرحلة'),
         `<div class="q-rich">${rich(c.overview)}</div>`,
       )
     : '';
+
   const highlights = c.highlights.length
     ? section(
         'highlights',
-        text('Highlights', 'أبرز المعالم'),
-        `${image(c.highlightImage, '', 'q-step-image')}<div class="q-two">${c.highlights.map((item) => `<article class="q-highlight"><h3>${plain(item.title)}</h3>${lines(item.items)}</article>`).join('')}</div>`,
+        text('Highlights & Experiences', 'أبرز معالم وتجارب الرحلة'),
+        `${image(c.highlightImage, '', 'q-highlight-banner')}<div class="q-highlight-grid">${c.highlights
+          .map(
+            (item) =>
+              `<article class="q-highlight"><h3>✨ ${plain(item.title)}</h3><ul class="q-clean-list">${value(
+                item.items,
+              )
+                .split('\n')
+                .map((line) => line.trim())
+                .filter(Boolean)
+                .map(
+                  (line) =>
+                    `<li><span class="q-icon-check">✓</span><span>${e(line.replace(/^[-•*]\s*/, ''))}</span></li>`,
+                )
+                .join('')}</ul></article>`,
+          )
+          .join('')}</div>`,
       )
     : '';
+
   const itinerary = c.itinerary.length
     ? section(
         'itinerary',
-        text('Your Itinerary', 'برنامج الرحلة'),
-        `${c.itinerary.map((item) => `<article class="q-step">${image(item.image, value(item.title), 'q-step-image')}<span class="q-day">${plain(item.day)}</span><h3>${plain(item.title)}</h3><div class="q-rich">${rich(item.description)}</div>${value(item.meals) ? `<p class="q-meals">${text('Meals', 'الوجبات')}: ${plain(item.meals)}</p>` : ''}</article>`).join('')}<div class="q-rich">${rich(c.itineraryNote)}</div>`,
+        text('Day-by-Day Itinerary', 'برنامج الرحلة المفصل'),
+        `<div class="q-itinerary-list">${c.itinerary
+          .map((item, index) => {
+            const hasImg = Boolean(images[item.image]);
+            const dayBadge = formatDayBadge(value(item.day), index);
+            return `<article class="q-day-card">
+                <div class="q-day-header">
+                  <div class="q-day-title-group">
+                    <span class="q-day-badge">${e(dayBadge)}</span>
+                    <h3 class="q-day-title">${plain(item.title)}</h3>
+                  </div>
+                  ${value(item.meals) ? `<span class="q-meals-chip">🍽️ ${plain(item.meals)}</span>` : ''}
+                </div>
+                <div class="q-day-body ${hasImg ? '' : 'q-no-img'}">
+                  <div class="q-day-desc">
+                    <div class="q-rich">${rich(item.description)}</div>
+                  </div>
+                  ${hasImg ? image(item.image, value(item.title), 'q-day-photo') : ''}
+                </div>
+              </article>`;
+          })
+          .join(
+            '',
+          )}</div>${value(c.itineraryNote) ? `<div class="q-itinerary-note-card"><div class="q-note-header"><span class="q-note-icon">📌</span><span class="q-note-title">${text('Important Note', 'ملاحظة هامة حول البرنامج')}</span></div><div class="q-note-body">${rich(c.itineraryNote)}</div></div>` : ''}`,
       )
     : '';
+
   const hotels = c.hotels.length
     ? section(
         'hotels',
-        text('Hotels & Rooms', 'الفنادق والغرف'),
+        text('Hotels & Accommodations', 'الفنادق وأماكن الإقامة'),
         c.hotels
           .map((stay) => {
             let nights: number | null = null;
@@ -91,91 +150,259 @@ export function quotationDocumentHtml(
             } catch {
               /* Invalid draft dates remain visible without invented nights. */
             }
-            return `<article class="q-hotel">${stay.images.map((id) => image(id, value(stay.name), 'q-hotel-photo')).join('')}<h3>${plain(stay.name)}${stay.rating ? ` · ${'★'.repeat(Number(stay.rating))}` : ''}</h3><p>${plain(stay.location)}</p><div class="q-rich">${rich(stay.description)}</div><p class="q-meals"><bdi>${e(stay.checkIn)} → ${e(stay.checkOut)}</bdi>${nights ? ` · ${nights} ${text('nights', 'ليالٍ')}` : ''}</p><p class="q-meals">${stay.includedInPackage ? text('Included in package price', 'مشمول في سعر الباقة') : text('Charged in addition to package price', 'يُضاف إلى سعر الباقة')}</p><p class="q-multiline">${plain(stay.amenities)}</p>${stay.meals && value(stay.meals) ? `<p class="q-multiline"><strong>${text('Available meals', 'الوجبات المتاحة')}</strong><br>${plain(stay.meals)}</p>` : ''}${stay.extras && value(stay.extras) ? `<p class="q-multiline"><strong>${text('Available hotel add-ons', 'إضافات الفندق المتاحة')}</strong><br>${plain(stay.extras)}</p>` : ''}<div class="q-table-scroll"><table class="q-table"><thead><tr>${[text('Room', 'الغرفة'), text('Meal plan', 'الإقامة والوجبات'), text('Rooms', 'العدد'), text('Occupancy / room', 'الإشغال / غرفة'), text('Per room / night', 'للغرفة / الليلة')].map((label) => `<th>${label}</th>`).join('')}</tr></thead><tbody>${stay.rooms.map((room) => `<tr><td>${plain(room.name)}${room.description && value(room.description) ? `<div class="q-multiline">${plain(room.description)}</div>` : ''}</td><td>${plain(room.board)}</td><td>${room.count}</td><td>${room.adults} ${text('adults', 'بالغين')}, ${room.children} ${text('children', 'أطفال')}, ${room.infants} ${text('infants', 'رضع')}${room.childAges.length ? `<br>${text('Child ages', 'أعمار الأطفال')}: ${room.childAges.join(', ')}` : ''}</td><td><bdi>${money(room.sellPerNight || null)}</bdi></td></tr>`).join('')}</tbody></table></div></article>`;
+            return `<article class="q-hotel">
+              <div class="q-hotel-header">
+                <div>
+                  <div class="q-hotel-title">
+                    <span>${plain(stay.name)}</span>
+                    ${stay.rating ? `<span class="q-stars">${'★'.repeat(Number(stay.rating))}</span>` : ''}
+                  </div>
+                  <div class="q-hotel-meta">📍 ${plain(stay.location)} · 📅 <bdi>${e(stay.checkIn)} → ${e(stay.checkOut)}</bdi>${nights ? ` (${nights} ${text('nights', 'ليالٍ')})` : ''}</div>
+                </div>
+                <span class="q-inclusion-tag ${stay.includedInPackage ? 'q-tag-included' : 'q-tag-extra'}">
+                  ${stay.includedInPackage ? text('Included in Package', 'مشمول بالسعر') : text('Additional Charge', 'رسوم إضافية')}
+                </span>
+              </div>
+              ${stay.images.map((id) => image(id, value(stay.name), 'q-hotel-photo')).join('')}
+              ${value(stay.description) ? `<div class="q-rich">${rich(stay.description)}</div>` : ''}
+              ${value(stay.amenities) ? `<p class="q-hotel-meta" style="margin-top: 8px;"><strong>${text('Amenities', 'المرافق المتاحة')}:</strong> ${plain(stay.amenities)}</p>` : ''}
+              <div class="q-table-scroll"><table class="q-table"><thead><tr>${[
+                text('Room Type', 'نوع الغرفة'),
+                text('Meal Plan', 'الإقامة'),
+                text('Count', 'العدد'),
+                text('Occupancy', 'الإشغال'),
+                text('Rate / Night', 'سعر الليلة'),
+              ]
+                .map((label) => `<th>${label}</th>`)
+                .join('')}</tr></thead><tbody>${stay.rooms
+                .map(
+                  (room) =>
+                    `<tr><td><strong>${plain(room.name)}</strong>${room.description && value(room.description) ? `<div class="q-hotel-meta">${plain(room.description)}</div>` : ''}</td><td>${plain(room.board)}</td><td>${room.count}</td><td>${room.adults} ${text('adults', 'بالغين')}${room.children ? `, ${room.children} ${text('children', 'أطفال')}` : ''}${room.childAges.length ? ` (${room.childAges.join(', ')} yrs)` : ''}</td><td><bdi>${money(room.sellPerNight || null)}</bdi></td></tr>`,
+                )
+                .join('')}</tbody></table></div>
+            </article>`;
           })
           .join(''),
       )
     : '';
+
   const inclusions =
     value(c.included) || value(c.excluded)
       ? section(
           'inclusions',
-          text('Inclusions & Exclusions', 'المشمول وغير المشمول'),
-          `<div class="q-two"><div><h3>${text('Included', 'يشمل')}</h3>${lines(c.included)}</div><div><h3>${text('Not included', 'لا يشمل')}</h3>${lines(c.excluded)}</div></div>`,
+          text('Inclusions & Exclusions', 'المشمول وغير المشمول في العرض'),
+          `<div class="q-inclusions-grid">
+            <div class="q-inc-box">
+              <h3>✓ ${text("What's Included", 'ما يشمله العرض')}</h3>
+              <ul class="q-clean-list">${value(c.included)
+                .split('\n')
+                .map((line) => line.trim())
+                .filter(Boolean)
+                .map(
+                  (line) =>
+                    `<li><span class="q-icon-check">✓</span><span>${e(line.replace(/^[-•*]\s*/, ''))}</span></li>`,
+                )
+                .join('')}</ul>
+            </div>
+            <div class="q-exc-box">
+              <h3>✕ ${text("What's Excluded", 'ما لا يشمله العرض')}</h3>
+              <ul class="q-clean-list">${value(c.excluded)
+                .split('\n')
+                .map((line) => line.trim())
+                .filter(Boolean)
+                .map(
+                  (line) =>
+                    `<li><span class="q-icon-cross">✕</span><span>${e(line.replace(/^[-•*]\s*/, ''))}</span></li>`,
+                )
+                .join('')}</ul>
+            </div>
+          </div>`,
         )
       : '';
+
   const addons = c.addOns.length
     ? section(
         'addons',
-        text('Optional Add-ons', 'الإضافات الاختيارية'),
-        c.addOns
-          .map(
-            (item) =>
-              `<div class="q-period"><b>${plain(item.title)}</b><p><bdi>${item.price ? money(item.price) : text('On request — not charged', 'حسب الطلب — غير محتسب')}</bdi>${c.pricing.selectedAddOns.includes(item.id) ? ` · ${text('Selected', 'محدد')}` : ''}</p></div>`,
-          )
-          .join(''),
+        text('Optional Add-ons & Experiences', 'الإضافات والتجارب الاختيارية'),
+        `<div class="q-addons-grid">${c.addOns
+          .map((item) => {
+            const isSelected = c.pricing.selectedAddOns.includes(item.id);
+            return `<div class="q-addon-card ${isSelected ? 'q-addon-selected' : ''}">
+              <div>
+                <div class="q-addon-name">${plain(item.title)}</div>
+                <div class="q-addon-price">${item.price ? money(item.price) : text('On request', 'حسب الطلب')}</div>
+              </div>
+              ${isSelected ? `<span class="q-inclusion-tag q-tag-included">✓ ${text('Selected', 'محدد')}</span>` : `<span class="q-inclusion-tag q-tag-extra">+ ${text('Optional', 'اختياري')}</span>`}
+            </div>`;
+          })
+          .join('')}</div>`,
       )
     : '';
+
   const periods = c.datePrices.length
     ? section(
         'dates',
         text('Travel-Date Price Guide', 'دليل أسعار فترات السفر'),
-        `<p class="q-caption">${text('Informational date prices are separate from your confirmed quotation pricing.', 'أسعار الفترات معلومات منفصلة عن التسعير المحدد لهذا الكوتيشن.')}</p>${c.datePrices.map((period) => `<article class="q-period"><h3>${plain(period.title)}</h3><p><bdi>${e(period.startDate)} → ${e(period.endDate)}</bdi></p><p>${plain(period.prefix)} <bdi>${money(period.price || null)}</bdi></p>${period.tiers.map((tier) => `<p>${plain(tier.label)}: <bdi>${money(tier.price || null)}</bdi> ${plain(tier.suffix)}</p>`).join('')}<p>${plain(period.note)}</p></article>`).join('')}`,
+        `<p class="q-hotel-meta" style="margin-bottom: 12px;">${text('Informational seasonal rates separate from this quotation confirmation.', 'أسعار الفترات هي دليل موسمي منفصل عن التسعير النهائي المؤكد لهذا الكوتيشن.')}</p><div class="q-addons-grid">${c.datePrices.map((period) => `<article class="q-addon-card" style="flex-direction: column; align-items: flex-start;"><h3>${plain(period.title)}</h3><div class="q-hotel-meta"><bdi>${e(period.startDate)} → ${e(period.endDate)}</bdi></div><div class="q-addon-price">${plain(period.prefix)} <bdi>${money(period.price || null)}</bdi></div>${period.tiers.map((tier) => `<div class="q-hotel-meta">${plain(tier.label)}: <bdi>${money(tier.price || null)}</bdi> ${plain(tier.suffix)}</div>`).join('')}${plain(period.note) ? `<div class="q-hotel-meta" style="margin-top: 4px;">${plain(period.note)}</div>` : ''}</article>`).join('')}</div>`,
       )
     : '';
+
   const media =
     gallery.length > 3 || c.videos.length
       ? section(
           'media',
-          text('Journey Gallery', 'صور وفيديوهات الرحلة'),
-          `<div class="q-media-grid">${gallery
+          text('Journey Media & Highlights', 'معرض صور وفيديوهات الرحلة'),
+          `<div class="q-highlight-grid">${gallery
             .slice(3)
             .map(
               (item) =>
-                `<figure>${image(item.mediaId, value(item.alt))}<figcaption class="q-caption">${plain(item.alt)}${item.creditLabel ? ` · ${item.creditUrl ? `<a target="_blank" rel="noopener noreferrer" href="${e(item.creditUrl)}">${e(item.creditLabel)}</a>` : e(item.creditLabel)}` : ''}</figcaption></figure>`,
+                `<figure style="margin: 0;">${image(item.mediaId, value(item.alt), 'q-step-img')}<figcaption class="q-hotel-meta" style="margin-top: 4px;">${plain(item.alt)}${item.creditLabel ? ` · ${item.creditUrl ? `<a target="_blank" rel="noopener noreferrer" href="${e(item.creditUrl)}">${e(item.creditLabel)}</a>` : e(item.creditLabel)}` : ''}</figcaption></figure>`,
             )
             .join(
               '',
-            )}${c.videos.map((item) => `<article>${image(item.thumbnail, value(item.title))}<h3>${plain(item.title)}</h3><p class="q-caption">${e(item.platform)} · <bdi>${e(item.publishedOn)}</bdi></p><a target="_blank" rel="noopener noreferrer" href="${e(item.url)}">${text('Watch video', 'مشاهدة الفيديو')}</a></article>`).join('')}</div>`,
+            )}${c.videos.map((item) => `<article class="q-highlight">${image(item.thumbnail, value(item.title), 'q-step-img')}<h3>${plain(item.title)}</h3><p class="q-hotel-meta">${e(item.platform)} · <bdi>${e(item.publishedOn)}</bdi></p><a class="q-map-btn" style="margin-top: 8px;" target="_blank" rel="noopener noreferrer" href="${e(item.url)}">▶ ${text('Watch video', 'مشاهدة الفيديو')}</a></article>`).join('')}</div>`,
         )
       : '';
+
   const locations = c.locations.length
     ? section(
         'locations',
-        text('Places on Your Journey', 'مواقع الرحلة'),
-        c.locations
-          .map(
-            (item) =>
-              `<article class="q-period"><h3>${plain(item.name)}</h3>${item.latitude && item.longitude ? `<p><bdi>${e(item.latitude)}, ${e(item.longitude)}</bdi></p><a target="_blank" rel="noopener noreferrer" href="https://www.openstreetmap.org/?mlat=${e(item.latitude)}&amp;mlon=${e(item.longitude)}#map=12/${e(item.latitude)}/${e(item.longitude)}">${text('Open map', 'فتح الخريطة')}</a>` : ''}</article>`,
-          )
-          .join(''),
+        text('Key Places & Destinations', 'الوجهات والمواقع السياحية'),
+        `<div class="q-locations-grid">${c.locations
+          .map((item) => {
+            const locName = plain(item.name);
+            const hasCoords = Boolean(item.latitude && item.longitude);
+            const query = hasCoords
+              ? `${item.latitude.trim()},${item.longitude.trim()}`
+              : locName.trim();
+            const mapUrl = query
+              ? `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(query)}`
+              : '';
+            return `<article class="q-loc-card">
+              <h3>📍 ${plain(item.name)}</h3>
+              ${mapUrl ? `<a class="q-map-btn" target="_blank" rel="noopener noreferrer" href="${e(mapUrl)}">🗺️ ${text('View Location on Map', 'عرض الموقع على الخريطة')}</a>` : ''}
+            </article>`;
+          })
+          .join('')}</div>`,
       )
     : '';
+
   const terms = value(c.terms)
     ? section(
         'terms',
-        text('Terms & Conditions', 'الشروط والأحكام'),
-        `<p class="q-multiline">${plain(c.terms)}</p>`,
+        text('Terms & Conditions', 'الشروط والأحكام وسياسة الحجز'),
+        `<p class="q-multiline" style="font-size: 12px; color: #475569; line-height: 1.6;">${plain(c.terms)}</p>`,
       )
     : '';
+
   const summaryRows = [
-    [text('Travelers', 'المسافرون'), price?.travelersTotal ?? null],
-    [text('Selected extras', 'الإضافات المحددة'), price?.addOnTotal ?? null],
-    [text('Additional hotel stays', 'الإقامات الإضافية'), price?.additionalHotelTotal ?? null],
+    [text('Travelers Package Total', 'إجمالي باقة المسافرين'), price?.travelersTotal ?? null],
+    [text('Selected Add-ons', 'الإضافات المحددة'), price?.addOnTotal ?? null],
+    [
+      text('Additional Hotel Stays', 'الإقامات الفندقية الإضافية'),
+      price?.additionalHotelTotal ?? null,
+    ],
   ];
-  const pricing = `<aside class="q-price"><p class="q-eyebrow">${text('Your Quotation', 'عرض السعر الخاص بك')}</p><div class="q-price-total"><bdi>${money(price?.total ?? null)}</bdi></div><p>${c.pricing.adults} ${text('adults', 'بالغين')} · ${c.pricing.children} ${text('children', 'أطفال')} · ${c.pricing.infants} ${text('infants', 'رضع')}</p><dl class="q-amounts">${summaryRows.map(([label, amount]) => `<div><dt>${label}</dt><dd><bdi>${money(amount)}</bdi></dd></div>`).join('')}</dl>${price?.onRequestAddOns.length ? `<p class="q-notice">${text('On-request services are not included in this total.', 'الخدمات حسب الطلب غير محتسبة في هذا الإجمالي.')}</p>` : ''}<p class="q-notice">${text('Valid until', 'صالح حتى')}: <bdi>${e(c.validUntil) || '—'}</bdi><br>${text('All prices are in', 'جميع الأسعار بعملة')} <bdi>${e(c.pricing.currency)}</bdi></p></aside>`;
-  return `<!doctype html><html lang="${locale}" dir="${ar ? 'rtl' : 'ltr'}"><head><meta charset="utf-8"><meta name="referrer" content="no-referrer"><meta name="viewport" content="width=device-width, initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; font-src data:; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'"><title>${e(document.reference)} — ${plain(c.title)}</title><style>${fontCss}${quotationDocumentStyle}</style></head><body><div class="q-wrap"><header class="q-top"><div>${logo ? `<img class="q-logo" src="${e(logo)}" alt="${e(document.branding.projectName)}">` : `<strong>${e(document.branding.projectName)}</strong>`}</div><div class="q-meta"><bdi>${e(document.reference)}</bdi> · ${text('Version', 'إصدار')} ${document.version}<br>${text('Prepared for', 'أُعدّ لصالح')}: ${e(document.customer?.fullName ?? '—')}</div></header><section class="q-hero">${hero}<div class="q-heading"><p class="q-eyebrow">${types[c.type]}</p><h1>${plain(c.title)}</h1><p class="q-subtitle">${plain(c.location)}</p><p class="q-subtitle">${plain(c.summary)}</p>${c.type === 'nile-cruises' ? `<p class="q-subtitle">${e(c.cruiseType)}</p>` : ''}${c.type === 'shore-excursions' ? `<p class="q-subtitle">${text('Departure port', 'ميناء الانطلاق')}: ${plain(c.departurePort)}</p>` : ''}<div class="q-facts">${facts
-    .filter(([, value]) => value)
-    .map(([label, value]) => `<div class="q-fact"><small>${label}</small><b>${value}</b></div>`)
-    .join('')}</div></div></section><nav class="q-nav">${[
-    ['overview', text('Overview', 'نظرة عامة')],
-    ['itinerary', text('Itinerary', 'البرنامج')],
-    ['hotels', text('Hotels', 'الفنادق')],
-    ['inclusions', text('Inclusions', 'المشمول')],
-    ['locations', text('Locations', 'المواقع')],
-  ]
-    .map(([id, label]) => `<a href="#${id}">${label}</a>`)
-    .join(
-      '',
-    )}</nav><div class="q-layout"><main class="q-main">${overview}${highlights}${itinerary}${hotels}${inclusions}${addons}${periods}${media}${locations}${terms}</main>${pricing}</div><footer class="q-footer"><span>${e(document.branding.projectName)}</span><span><bdi>${e(document.reference)}</bdi> · ${text('Quotation', 'كوتيشن')}</span></footer></div></body></html>`;
+
+  const pricing = `<aside class="q-price">
+    <div class="q-price-header">
+      <span class="q-price-tag">${text('Total Investment', 'ملخص السعر الإجمالي')}</span>
+      <span class="q-currency-badge">${e(c.pricing.currency)}</span>
+    </div>
+    <div class="q-price-total"><bdi>${money(price?.total ?? null)}</bdi></div>
+    <div class="q-pax-pill">
+      👥 ${c.pricing.adults} ${text('Adults', 'بالغين')}${c.pricing.children ? ` · ${c.pricing.children} ${text('Children', 'أطفال')}` : ''}${c.pricing.infants ? ` · ${c.pricing.infants} ${text('Infants', 'رضع')}` : ''}
+    </div>
+    <dl class="q-amounts">
+      ${summaryRows.map(([label, amount]) => `<div><dt>${label}</dt><dd><bdi>${money(amount)}</bdi></dd></div>`).join('')}
+    </dl>
+    ${price?.onRequestAddOns.length ? `<p class="q-hotel-meta" style="margin-top: 10px; color: #b45309;">⚠️ ${text('On-request services are not included in this total.', 'الخدمات حسب الطلب غير محتسبة في هذا الإجمالي.')}</p>` : ''}
+    ${c.validUntil ? `<div class="q-validity-badge">⏳ ${text('Price guaranteed until', 'السعر مضمون ومؤكد حتى')}: <strong><bdi>${e(c.validUntil)}</bdi></strong></div>` : ''}
+    <div class="q-guarantee-note">✓ ${text('Includes all taxes and specified services.', 'يشمل كافة الضرائب والخدمات المحددة بالبرنامج.')}</div>
+  </aside>`;
+
+  const navLinks: [string, string][] = [];
+  if (overview) navLinks.push(['overview', text('Overview', 'نظرة عامة')]);
+  if (highlights) navLinks.push(['highlights', text('Highlights', 'أبرز المعالم')]);
+  if (itinerary) navLinks.push(['itinerary', text('Itinerary', 'البرنامج')]);
+  if (hotels) navLinks.push(['hotels', text('Hotels', 'الفنادق')]);
+  if (inclusions) navLinks.push(['inclusions', text('Inclusions', 'المشمول')]);
+  if (addons) navLinks.push(['addons', text('Add-ons', 'الإضافات')]);
+  if (periods) navLinks.push(['dates', text('Dates', 'التواريخ')]);
+  if (media) navLinks.push(['media', text('Gallery', 'الصور والفيديو')]);
+  if (locations) navLinks.push(['locations', text('Locations', 'المواقع')]);
+  if (terms) navLinks.push(['terms', text('Terms', 'الشروط')]);
+
+  const navHtml = navLinks.length
+    ? `<nav class="q-nav">${navLinks
+        .map(([id, label]) => `<a href="#${id}">${label}</a>`)
+        .join('')}</nav>`
+    : '';
+
+  return `<!doctype html>
+<html lang="${locale}" dir="${ar ? 'rtl' : 'ltr'}">
+<head>
+  <meta charset="utf-8">
+  <meta name="referrer" content="no-referrer">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; font-src data:; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+  <title>${e(document.reference)} — ${plain(c.title)}</title>
+  <style>${fontCss}${quotationDocumentStyle}</style>
+</head>
+<body>
+  <div class="q-wrap">
+    <header class="q-top">
+      <div class="q-brand">
+        ${logo ? `<img class="q-logo" src="${e(logo)}" alt="${e(document.branding.projectName)}">` : `<span class="q-brand-name">${e(document.branding.projectName)}</span>`}
+        <span class="q-official-tag">${text('Verified Travel Proposal', 'عرض سفر رسمي ومعتمد')}</span>
+      </div>
+      <div class="q-meta-card">
+        <div class="q-ref-badge"><bdi>${e(document.reference)}</bdi></div>
+        <div class="q-meta-client">${text('Prepared for', 'أُعدّ لصالح')}: <strong>${e(document.customer?.fullName ?? text('Valued Client', 'عميلنا العزيز'))}</strong></div>
+      </div>
+    </header>
+
+    <section class="q-hero">
+      ${hero}
+      <div class="q-heading">
+        <span class="q-type-badge">${types[c.type] || text('Tour Package', 'باقة سفر')}</span>
+        <h1>${plain(c.title)}</h1>
+        ${plain(c.location) ? `<p class="q-location-pill">📍 ${plain(c.location)}</p>` : ''}
+        ${plain(c.summary) ? `<p class="q-lead-summary">${plain(c.summary)}</p>` : ''}
+        ${c.type === 'nile-cruises' && c.cruiseType ? `<p class="q-location-pill">🚢 ${e(c.cruiseType)}</p>` : ''}
+        ${c.type === 'shore-excursions' && value(c.departurePort) ? `<p class="q-location-pill">⚓ ${text('Departure port', 'ميناء الانطلاق')}: ${plain(c.departurePort)}</p>` : ''}
+        <div class="q-facts">${facts
+          .filter(([, value]) => value)
+          .map(
+            ([label, value]) => `<div class="q-fact"><small>${label}</small><b>${value}</b></div>`,
+          )
+          .join('')}</div>
+      </div>
+    </section>
+
+    ${navHtml}
+
+    <div class="q-layout">
+      <main class="q-main">
+        ${overview}
+        ${highlights}
+        ${itinerary}
+        ${hotels}
+        ${inclusions}
+        ${addons}
+        ${periods}
+        ${media}
+        ${locations}
+        ${terms}
+      </main>
+      ${pricing}
+    </div>
+
+    <footer class="q-footer">
+      <span><strong>${e(document.branding.projectName)}</strong> · ${text('Integrated Travel Operations', 'إدارة العمليات السياحية')}</span>
+      <span><bdi>${e(document.reference)}</bdi> · ${text('Official Travel Proposal', 'وثيقة عرض سفر معتمدة')}</span>
+    </footer>
+  </div>
+</body>
+</html>`;
 }

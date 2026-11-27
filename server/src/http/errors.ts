@@ -25,6 +25,8 @@ export const errorHandler: ErrorRequestHandler = (error: unknown, _request, resp
   }
   console.error('Request failed', {
     errorType: error instanceof Error ? error.name : 'UnknownError',
+    message: error instanceof Error ? error.message : String(error),
+    stack: error instanceof Error ? error.stack : undefined,
   });
   response.status(500).json({ error: { code: 'SERVER_ERROR' } });
 };

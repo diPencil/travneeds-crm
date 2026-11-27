@@ -12,7 +12,7 @@
     "preview": "vite preview",
     "typecheck": "tsc -b --noEmit && tsc -p server/tsconfig.json --noEmit",
     "dev:web": "vite",
-    "dev:api": "tsx watch server/src/index.ts",
+    "dev:api": "node --import tsx --watch server/src/index.ts",
     "build:web": "vite build",
     "build:api": "tsc -p server/tsconfig.build.json",
     "start": "node server.js",

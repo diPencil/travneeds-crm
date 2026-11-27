@@ -34,15 +34,13 @@ export function ActivityLogModal({ isOpen, onClose }: { isOpen: boolean; onClose
 export function ActivityLogPage() {
   const { t } = useLocale();
   return (
-    <div className="w-full pb-8">
-      <div className="mx-auto max-w-[1400px] space-y-6">
-        <PageHeader title={t('common.activityLog')} />
-        <Card>
-          <CardContent>
-            <ActivityLogPanel />
-          </CardContent>
-        </Card>
-      </div>
+    <div className="w-full space-y-6 pb-8">
+      <PageHeader back title={t('common.activityLog')} />
+      <Card>
+        <CardContent>
+          <ActivityLogPanel />
+        </CardContent>
+      </Card>
     </div>
   );
 }

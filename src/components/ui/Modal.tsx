@@ -105,7 +105,10 @@ export const Modal: React.FC<ModalProps> = ({ isOpen, onClose, title, children, 
             </button>
           </div>
           <div
-            className={cn('ui-modal-content p-6 overflow-y-auto', isRTL && 'text-right')}
+            className={cn(
+              'ui-modal-content p-6 overflow-y-auto overflow-x-hidden',
+              isRTL && 'text-right',
+            )}
             dir={direction}
           >
             {children}

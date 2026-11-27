@@ -1,5 +1,6 @@
 import { GoogleLoginButton } from '../auth/GoogleLoginButton';
 import { useState } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { User, Edit, Save } from 'lucide-react';
 import type { AuthUser } from '../../../shared/auth/auth.contracts';
 import { Button } from '../../components/ui/Button';
@@ -24,6 +25,7 @@ export function ProfileModal({ isOpen, onClose, user }: ProfileModalProps) {
 }
 
 function ProfileContent({ onClose, user }: { onClose: () => void; user: AuthUser }) {
+  const navigate = useNavigate();
   const { t, isRTL } = useLocale();
   const { csrfToken, updateUser } = useAuth();
   const toast = useToastContext();
@@ -87,7 +89,12 @@ function ProfileContent({ onClose, user }: { onClose: () => void; user: AuthUser
     >
       <div className="flex items-center gap-6 mb-8">
         <div className="w-20 h-20 rounded-full overflow-hidden border-2 border-gray-100 dark:border-gray-700 shadow-sm flex-shrink-0 flex items-center justify-center bg-gray-50 dark:bg-gray-700">
-          <UserAvatar gender={formData.avatarGender} alt={user.fullName} className="w-20 h-20" />
+          <UserAvatar
+            src={user.avatarUrl}
+            gender={formData.avatarGender}
+            alt={user.fullName}
+            className="w-20 h-20"
+          />
         </div>
         <div>
           <h3 className="text-xl font-semibold text-gray-900 dark:text-white">{user.fullName}</h3>
@@ -197,7 +204,17 @@ function ProfileContent({ onClose, user }: { onClose: () => void; user: AuthUser
               </Button>
             </>
           ) : (
-            <Button type="button" onClick={() => setIsEditing(true)}>
+            <Button
+              type="button"
+              onClick={() => {
+                if (user.roles.includes('admin')) {
+                  onClose();
+                  navigate(`/users/${encodeURIComponent(user.id)}/edit`);
+                } else {
+                  setIsEditing(true);
+                }
+              }}
+            >
               <Edit className="h-4 w-4" />
               {t('profile.edit')}
             </Button>

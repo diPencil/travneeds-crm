@@ -54,6 +54,9 @@ erDiagram
     varchar255 logo_url
     varchar255 favicon_url
     char3 base_currency
+    varchar3 default_display_currency
+    varchar5 default_language
+    varchar10 default_theme
     int version
     datetime updated_at
   }
@@ -221,9 +224,11 @@ All three directory tables also store created_at and updated_at. Directory IDs a
 
 Row locks plus version checks reject stale updates with 409. Archive/restore preserves the record and increments its version. Conversion locks the lead, either links a selected existing active-directory customer or creates one, records both operations atomically, and returns the same linked customer on a retry. Assignment notifications are committed in the same transaction as the record change.
 
-Invitations store a SHA-256 digest of a random 32-byte token, expire after 72 hours and can be revoked. A new invite for an email revokes previous outstanding invites. Acceptance locks the invitation, creates its user/role/profile atomically, and consumes it. No plaintext invitation tokens are stored in the database. Runtime user operations use the existing DML account; migrations and isolated tests use the existing operational account. No additional MySQL accounts are created for testing.
+Invitations store a SHA-256 digest of a random 32-byte token, expire after 72 hours and can be revoked. A new invite for an email revokes previous outstanding invites. Acceptance locks the invitation, creates its user/role/profile atomically, and consumes it. No plaintext invitation tokens are stored in the database. Runtime user operations use the existing DML account; migrations and isolated tests use the existing operational account. No additional MySQL accounts are created for testing.## Default Display Currency & Financial Settlements: Migrations 033 and 034
 
+Migration 033 adds `default_display_currency VARCHAR(3) NOT NULL DEFAULT 'USD'` to `project_settings`, separating the preferred default display currency from the base accounting anchor (`base_currency`).
 
+Migration 034 adds `attachment_url VARCHAR(500) NULL` to `finance_invoices` for supplier invoices, and creates `finance_booking_cancellations` to store audit-tracked financial cancellation settlements (cancellation penalties, customer refunds, supplier penalties, and links to `finance_payments`).
 ## User details and audit metadata: migration 006
 
 No new table or seed records are introduced. user_profiles adds nullable date_of_birth DATE, nationality VARCHAR(100), address VARCHAR(500), emergency_contact_name VARCHAR(160), emergency_contact_phone VARCHAR(30) and emergency_relationship VARCHAR(60), plus gender ENUM(male, female, unspecified). Gender is optional personal information and is independent of avatar selection. The default unspecified value does not infer a person's gender. Administrator edits preserve omitted optional personal fields and participate in the existing account/profile version transaction.
@@ -280,7 +285,7 @@ erDiagram
 
 - `integration_settings` keeps named configuration fields and authenticated encrypted secrets. `currency_rates.version` protects edits.
 - `quotation_revisions` freezes bilingual content, price and customer/brand context. It has a composite quotation/version key. Shares store a digest and expiry. Media bytes live in private filesystem storage linked by UUID metadata, with database BLOB reads for older records.
-- `travel_bookings.quotation_id` is unique. Its foreign key includes the exact revision. Finance projections and supplier links are created in the same transaction. Pending/cancelled bookings are excluded from reporting via `finance_booking_accounts.is_reporting`.
+- `travel_bookings.quotation_id` is unique and nullable (Migration 031). Quotation-sourced bookings reference an exact `quotation_revisions` key (`booking_source = 'quotation'`); catalogue-sourced bookings store `booking_source = 'catalogue'`, `catalogue_entry_id`, localized entry names, and a JSON `catalogue_snapshot` (`quotation_id` is `NULL`). Finance projections and supplier links are created in the same transaction. Pending/cancelled bookings are excluded from reporting via `finance_booking_accounts.is_reporting`.
 - Inbox de-duplicates client requests and provider message identifiers. Web threads are linked to a share and quotation owner. Meta threads are keyed by channel/account/contact.
 - Email logs store the quote/recipient/subject and acceptance status, with no SMTP credentials or share token. OAuth state and browser binding use SHA-256 digests and a ten-minute expiry. The Google identity is unique per OAuth client/subject.
 
@@ -293,3 +298,68 @@ Migration 023 adds `inbox_lead_links`. The thread is its primary key and points 
 ## Project branding, active currencies and travel catalogue
 
 Migrations 017–019 add immutable public branding asset bytes, the installation's enabled ISO currency codes, and the reusable travel catalogue. A catalogue entry has a kind, bilingual names, an optional catalogue slug, an edit version and active status. Room entries have a foreign key to their parent hotel. `travel_hotel_options` links hotels with meal plans, amenities and travel add-ons. `travel_catalogue_media` grants authenticated staff use of the selected private media files. Catalogue prices and costs use DECIMAL and carry their own currency. Quotes retain their saved descriptions, names and amounts alongside selected catalogue IDs in the revision. Creating missing catalogue records and saving the quote occur in one transaction.
+
+## System role permissions: migration 025
+
+Migration 025 introduces dynamic role permission customization across system modules.
+
+| Table | Relationships and invariants |
+| --- | --- |
+| `system_role_permissions` | Composite PK `(module_id, action_id)`. Tracks status (`granted`, `admin_only`, `not_granted`), timestamp, and `updated_by` user ID. Provides administrative overrides for default module capabilities. |
+
+## Supplier balances and financial ledger: migration 026
+
+Migration 026 introduces multi-currency supplier balance accounts and double-entry financial ledger entries adapted from the supplier financial ledger system.
+
+| Table | Relationships and invariants |
+| --- | --- |
+| `supplier_balance_accounts` | `supplier_id` FK to `suppliers(id)` ON DELETE CASCADE, unique composite key `(supplier_id, currency)`. Holds current balance `DECIMAL(18,2)` with timestamps. Supports negative balances (overdraft / pre-usage) with audit alerts. |
+| `supplier_ledger_entries` | Unique `reference` (e.g. `SUP-LED-YYYY-#####`), `supplier_id` FK, `supplier_balance_account_id` FK, `created_by` FK to `users(id)`. Tracks `type` (`funding`, `adjustment`, `invoice_usage`, `reversal`, `direct_settlement`), `direction` (`credit`, `debit`), `amount`, `balance_before`, `balance_after`, `transaction_date`, `payment_method`, `external_reference`, and `notes`. Ensures exact running balance integrity without balance discrepancies. |
+
+## Corporate client portal: migration 027
+
+Migration 027 introduces dedicated tables for corporate client portal authentication and session management.
+
+| Table | Relationships and invariants |
+| --- | --- |
+| `customer_portal_users` | `id` CHAR(36) PK, `customer_id` FK to `customers(id)` ON DELETE CASCADE, unique `email`, `full_name`, `password_hash`, `status` (`active`, `disabled`), `must_change_password`, `portal_invited_at`, `portal_disabled_at`, `last_login_at`. Isolated from internal CRM staff accounts in `users`. |
+| `customer_portal_sessions` | `token_hash` CHAR(64) PK, `csrf_token`, `portal_user_id` FK, `customer_id` FK, `expires_at`, `user_agent`. Enforces HttpOnly session separation and real-time revocation upon portal deactivation. |
+
+## Corporate portal permissions matrix: migration 028
+
+Migration 028 introduces dynamic per-customer feature module overrides for the corporate portal.
+
+| Table | Relationships and invariants |
+| --- | --- |
+| `customer_portal_permissions` | `id` BIGINT UNSIGNED PK, `customer_id` FK to `customers(id)` ON DELETE CASCADE, unique composite key `(customer_id, module_id)`, `is_enabled` BOOLEAN. Stores explicit administrative overrides for portal modules. Absence of a record defaults to the module's system default (enabled), ensuring newly introduced modules are immediately available to all corporate accounts unless customized. |
+
+## User profile avatar image: migration 029
+
+Migration 029 adds `avatar_url` to `user_profiles` to support custom uploaded user photos and profile pictures alongside default gender avatars.
+
+| Table | Relationships and invariants |
+| --- | --- |
+| `user_profiles` | Added column `avatar_url MEDIUMTEXT NULL`. Stores custom user photo (data URI or image URL). When NULL, UI falls back to `/avatar-${avatar_gender}.png`. Preserves original gender choices and user profile versioning. |
+
+## Unified Reference Codes: migration 030
+
+Migration 030 introduces standardized, independent reference codes (`TN-TYPE-XXXXXX`) across all business entities in TravNeeds while safely preserving legacy IDs and foreign keys:
+
+| Table | Relationships and invariants |
+| --- | --- |
+| `leads` | `reference_code VARCHAR(32) NULL UNIQUE` (`TN-LD-XXXXXX`). Auto-generated on lead creation; backfilled for existing rows. Supported in search alongside names, phones and legacy `LD-` prefixes. |
+| `customers` | `reference_code VARCHAR(32) NULL UNIQUE` (`TN-CU-XXXXXX`). Auto-generated on customer creation/conversion; backfilled for existing rows. Supported in search alongside names, phones, emails and legacy `CUST-` prefixes. |
+| `suppliers` | `reference_code VARCHAR(32) NULL UNIQUE` (`TN-SUP-XXXXXX`). Auto-generated on supplier creation; backfilled for existing rows. Supported in search alongside names and legacy `SUP-` prefixes. |
+| `quotations` | Added `legacy_reference VARCHAR(64) NULL`. Primary `reference` migrated to `TN-QT-XXXXXX`. Both new and legacy references remain indexed and searchable. |
+| `finance_booking_accounts` | Added `legacy_reference VARCHAR(80) NULL`. Primary `booking_reference` migrated to `TN-BK-XXXXXX`. Both new and legacy references remain searchable. |
+| `finance_invoices` | Added `reference_code VARCHAR(32) NULL UNIQUE` (`TN-INV-XXXXXX`) and `legacy_reference VARCHAR(64) NULL`. Preserves official tax sequence `invoice_number` (`INV-YYYY-######`) on issued invoices. |
+| `finance_payments` | Added `payment_code VARCHAR(32) NULL UNIQUE` (`TN-PAY-XXXXXX`) while preserving existing `reference VARCHAR(128) NULL` for transaction audit consistency. |## Default Display Currency & Financial Settlements: Migrations 033 and 034
+
+Migration 033 adds `default_display_currency VARCHAR(3) NOT NULL DEFAULT 'USD'` to `project_settings`, separating the preferred default display currency from the base accounting anchor (`base_currency`).
+
+Migration 034 adds `attachment_url VARCHAR(500) NULL` to `finance_invoices` for supplier invoices, and creates `finance_booking_cancellations` to store audit-tracked financial cancellation settlements (cancellation penalties, customer refunds, supplier penalties, and links to `finance_payments`).
+## Default Display Currency & Financial Settlements: Migrations 033 and 034
+
+Migration 033 adds `default_display_currency VARCHAR(3) NOT NULL DEFAULT 'USD'` to `project_settings`, separating the preferred default display currency from the base accounting anchor (`base_currency`).
+
+Migration 034 adds `attachment_url VARCHAR(500) NULL` to `finance_invoices` for supplier invoices, and creates `finance_booking_cancellations` to store audit-tracked financial cancellation settlements (cancellation penalties, customer refunds, supplier penalties, and links to `finance_payments`).

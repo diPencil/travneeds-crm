@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState, type ReactNode } from 'react';
 import type { BrandingSettings } from '../../../shared/settings/settings.contracts';
 import { apiRequest } from '../../lib/http/api';
+import { LOCALE_STORAGE_KEY } from '../../localization/config';
 import { BrandingContext } from './BrandingContext';
 
 const originalBlue: Record<number, string> = {
@@ -40,6 +41,27 @@ export function BrandingProvider({ children }: { children: ReactNode }) {
           ? original
           : channels.map((channel) => Math.round(channel + (target - channel) * ratio)).join(' ');
       document.documentElement.style.setProperty(`--brand-${shade}`, color);
+    }
+    if (
+      settings.defaultLanguage &&
+      (settings.defaultLanguage === 'en' || settings.defaultLanguage === 'ar')
+    ) {
+      window.localStorage.setItem(LOCALE_STORAGE_KEY, settings.defaultLanguage);
+      window.dispatchEvent(
+        new CustomEvent('travneeds:default-locale', { detail: settings.defaultLanguage }),
+      );
+    }
+    if (
+      settings.defaultTheme &&
+      (settings.defaultTheme === 'light' || settings.defaultTheme === 'dark')
+    ) {
+      const root = window.document.documentElement;
+      root.classList.remove('light', 'dark');
+      root.classList.add(settings.defaultTheme);
+      window.localStorage.setItem('theme', settings.defaultTheme);
+      window.dispatchEvent(
+        new CustomEvent('travneeds:default-theme', { detail: settings.defaultTheme }),
+      );
     }
   }, []);
 

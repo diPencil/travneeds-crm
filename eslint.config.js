@@ -9,6 +9,7 @@ export default tseslint.config(
     ignores: [
       'dist/**',
       'web-source/**',
+      'web-source-2/**',
       'Travneeds-CRM-old-modules/**',
       'module-sources/**',
       '.agents/**',

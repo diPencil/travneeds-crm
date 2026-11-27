@@ -18,13 +18,10 @@ interface Query {
   sql: string;
   values: string[];
 }
-const pageSize = 25;
 const snapshotCustomer = "JSON_UNQUOTE(JSON_EXTRACT(r.context_json,'$.customer.id'))=?";
 const quoteRevisions = 'JOIN quotation_revisions r ON r.quotation_id=q.id';
 const shareRevisions = `JOIN quotations q ON q.id=s.quotation_id
   ${quoteRevisions} AND r.version=s.quotation_version`;
-const financeAccounts =
-  "JOIN finance_sources fs ON fs.code=f.source_code AND fs.status='connected'";
 
 function sources(id: string, actor: AuthUser) {
   const admin = actor.roles.includes('admin');
@@ -64,9 +61,14 @@ function sources(id: string, actor: AuthUser) {
       values: admin ? [id] : [id, actor.id],
     },
     payments: {
-      sql: `FROM finance_payments p JOIN finance_booking_accounts f ON f.id=p.booking_id
-        ${financeAccounts} WHERE f.customer_id=? AND p.purpose IN ('customer_receipt','customer_refund')`,
-      values: [id],
+      sql: `FROM finance_payments p
+        LEFT JOIN finance_booking_accounts f ON f.id=p.booking_id
+        LEFT JOIN finance_sources fs ON fs.code=f.source_code AND fs.status='connected'
+        LEFT JOIN finance_invoices i ON i.id=p.invoice_id
+        LEFT JOIN finance_invoice_customers link ON link.invoice_id=i.id
+        WHERE p.purpose IN ('customer_receipt','customer_refund') AND ((f.customer_id=? AND fs.code IS NOT NULL)
+          OR (p.booking_id IS NULL AND link.customer_id=?))`,
+      values: [id, id],
     },
     invoices: {
       sql: `FROM finance_invoices i LEFT JOIN finance_booking_accounts f ON f.id=i.booking_id
@@ -114,7 +116,7 @@ export async function readCustomerFile(id: string, actor: AuthUser): Promise<Cus
 }
 
 const projection = {
-  leads: `CAST(l.id AS CHAR) AS id, l.full_name AS name, l.source, l.status, l.created_at AS createdAt,
+  leads: `CAST(l.id AS CHAR) AS id, l.reference_code AS referenceCode, l.full_name AS name, l.source, l.status, l.created_at AS createdAt,
     l.archived_at AS archivedAt, (SELECT u.full_name FROM users u WHERE u.id=l.assigned_user_id) AS assignedName,
     (SELECT MIN(a.created_at) FROM audit_events a WHERE a.entity_type='leads'
       AND a.entity_id=CAST(l.id AS CHAR CHARACTER SET utf8mb4) COLLATE utf8mb4_unicode_ci
@@ -131,10 +133,11 @@ const projection = {
     b.status, f.currency, CAST(f.total_amount AS CHAR) AS amount,
     NULLIF(JSON_UNQUOTE(JSON_EXTRACT(r.content_json,'$.pricing.startDate')),'') AS startDate,
     NULLIF(JSON_UNQUOTE(JSON_EXTRACT(r.content_json,'$.pricing.endDate')),'') AS endDate`,
-  payments: `CAST(p.id AS CHAR) AS id, f.booking_reference AS bookingReference, p.currency,
-    CAST(p.amount AS CHAR) AS amount, p.purpose, p.status, p.method, p.reference,
+  payments: `CAST(p.id AS CHAR) AS id, COALESCE(f.booking_reference, i.invoice_number, i.reference_code) AS bookingReference, p.currency,
+    CAST(p.amount AS CHAR) AS amount, p.purpose, p.status, p.method, COALESCE(p.payment_code, p.reference) AS reference,
     p.settled_on AS settledOn, p.created_at AS createdAt`,
-  invoices: `CAST(i.id AS CHAR) AS id, f.booking_reference AS bookingReference, i.invoice_number AS number,
+  invoices: `CAST(i.id AS CHAR) AS id, f.booking_reference AS bookingReference, COALESCE(i.reference_code, i.invoice_number) AS number,
+    i.reference_code AS referenceCode,
     i.status, i.currency, CAST(i.amount AS CHAR) AS amount, i.due_on AS dueOn, i.created_at AS createdAt`,
   inbox: `CAST(m.id AS CHAR) AS id, t.id AS threadId, t.channel, m.direction, m.body, m.delivery,
     m.created_at AS createdAt`,
@@ -196,7 +199,7 @@ function timeline(id: string, actor: AuthUser, source: ReturnType<typeof sources
   if (admin)
     rows.push(
       {
-        sql: `SELECT CONCAT('payment-',p.id),p.created_at,'payment',p.purpose,f.booking_reference,NULL ${source.payments.sql}`,
+        sql: `SELECT CONCAT('payment-',p.id),p.created_at,'payment',p.purpose,COALESCE(f.booking_reference, i.invoice_number, i.reference_code),NULL ${source.payments.sql}`,
         values: source.payments.values,
       },
       {
@@ -215,6 +218,7 @@ export async function readCustomerFilePage(
   actor: AuthUser,
   section: CustomerFileSection,
   page: number,
+  pageSize = 10,
 ): Promise<CustomerFilePage> {
   const admin = actor.roles.includes('admin');
   if (!admin && (section === 'payments' || section === 'invoices'))
@@ -228,10 +232,29 @@ export async function readCustomerFilePage(
           sql: `SELECT ${projection[section]} ${source[section].sql}`,
           values: source[section].values,
         };
+
+  const countQuery =
+    section === 'timeline'
+      ? { sql: `SELECT COUNT(*) AS total FROM (${query.sql}) AS t`, values: query.values }
+      : { sql: `SELECT COUNT(*) AS total ${source[section].sql}`, values: source[section].values };
+
+  const [countRows] = await pool.execute<(RowDataPacket & { total: number })[]>(
+    countQuery.sql,
+    countQuery.values,
+  );
+  const total = Number(countRows[0]?.total ?? 0);
+
   const [rows] = await pool.execute<(RowDataPacket & CustomerFileRecords[typeof section])[]>(
     `${query.sql} ORDER BY createdAt DESC,id DESC${section === 'quotations' ? ',version DESC' : ''} LIMIT ? OFFSET ?`,
     [...query.values, pageSize + 1, (page - 1) * pageSize],
   );
   const result = rows.slice(0, pageSize);
-  return { section, page, hasMore: rows.length > pageSize, rows: result } as CustomerFilePage;
+  return {
+    section,
+    page,
+    pageSize,
+    total,
+    hasMore: rows.length > pageSize,
+    rows: result,
+  } as CustomerFilePage;
 }

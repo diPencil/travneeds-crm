@@ -40,64 +40,62 @@ export function FinanceEntryFrame({ title, description, saveLabel, children }: E
   const options = overview.error ? [] : [...(overview.data?.bookings ?? [])];
   if (booking && !options.some((item) => item.id === booking.id)) options.unshift(booking);
   return (
-    <div className="w-full pb-8">
-      <div className="mx-auto max-w-[1400px] space-y-6">
-        <FinanceHeading title={title} description={description} back />
-        <FinanceAvailability
-          source={overview.data?.source}
-          currency={booking?.currency || overview.data?.currency}
-        />
-        <div className="bg-white dark:bg-gray-900 rounded-3xl shadow-sm p-6 sm:p-8">
-          <p role="status" className="text-sm text-gray-500 mb-6">
-            {copy.readOnly}
-          </p>
-          <DataState {...overview} retry={overview.reload} />
-          <DataState {...detail} retry={detail.reload} />
-          <div className="space-y-6">
-            <Select
-              id="finance-booking"
-              label={copy.selectBooking}
-              value={booking?.id || ''}
-              disabled
-            >
-              <option value="">{copy.selectBookingHint}</option>
-              {options.map((item) => (
-                <option key={item.id} value={item.id}>
-                  {item.reference} · {item.customer}
-                </option>
-              ))}
-            </Select>
-            {booking && (
-              <div className="p-4 bg-blue-50 dark:bg-blue-900/20 rounded-lg grid md:grid-cols-2 gap-4 text-sm">
-                <p>
-                  {copy.bookingId}: <bdi>{booking.reference}</bdi>
-                </p>
-                <p>
-                  {copy.customer}: {booking.customer}
-                </p>
-                <p>
-                  {copy.amount}:{' '}
-                  <bdi>{formatFinanceMoney(booking.totalAmount, booking.currency, intlLocale)}</bdi>
-                </p>
-                <p>
-                  {copy.balance}:{' '}
-                  <bdi>
-                    {formatFinanceMoney(booking.outstandingBalance, booking.currency, intlLocale)}
-                  </bdi>
-                </p>
-              </div>
-            )}
-            {children(booking, detail.data?.invoices ?? [])}
-          </div>
-          <div className="flex justify-end gap-3 mt-8">
-            <Button type="button" variant="outline" onClick={() => navigate('/finance')}>
-              {copy.cancel}
-            </Button>
-            <Button type="button" disabled title={copy.readOnly}>
-              <Save className="w-4 h-4" />
-              {saveLabel}
-            </Button>
-          </div>
+    <div className="w-full space-y-6 pb-8">
+      <FinanceHeading title={title} description={description} back />
+      <FinanceAvailability
+        source={overview.data?.source}
+        currency={booking?.currency || overview.data?.currency}
+      />
+      <div className="bg-white dark:bg-gray-900 rounded-3xl shadow-sm p-6 sm:p-8">
+        <p role="status" className="text-sm text-gray-500 mb-6">
+          {copy.readOnly}
+        </p>
+        <DataState {...overview} retry={overview.reload} />
+        <DataState {...detail} retry={detail.reload} />
+        <div className="space-y-6">
+          <Select
+            id="finance-booking"
+            label={copy.selectBooking}
+            value={booking?.id || ''}
+            disabled
+          >
+            <option value="">{copy.selectBookingHint}</option>
+            {options.map((item) => (
+              <option key={item.id} value={item.id}>
+                {item.reference} · {item.customer}
+              </option>
+            ))}
+          </Select>
+          {booking && (
+            <div className="p-4 bg-blue-50 dark:bg-blue-900/20 rounded-lg grid md:grid-cols-2 gap-4 text-sm">
+              <p>
+                {copy.bookingId}: <bdi>{booking.reference}</bdi>
+              </p>
+              <p>
+                {copy.customer}: {booking.customer}
+              </p>
+              <p>
+                {copy.amount}:{' '}
+                <bdi>{formatFinanceMoney(booking.totalAmount, booking.currency, intlLocale)}</bdi>
+              </p>
+              <p>
+                {copy.balance}:{' '}
+                <bdi>
+                  {formatFinanceMoney(booking.outstandingBalance, booking.currency, intlLocale)}
+                </bdi>
+              </p>
+            </div>
+          )}
+          {children(booking, detail.data?.invoices ?? [])}
+        </div>
+        <div className="flex justify-end gap-3 mt-8">
+          <Button type="button" variant="outline" onClick={() => navigate('/finance')}>
+            {copy.cancel}
+          </Button>
+          <Button type="button" disabled title={copy.readOnly}>
+            <Save className="w-4 h-4" />
+            {saveLabel}
+          </Button>
         </div>
       </div>
     </div>

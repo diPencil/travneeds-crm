@@ -179,6 +179,30 @@ export function SettingsPage() {
                           onChange={(value) => update('faviconUrl', value)}
                           onBusy={(active) => setUploading((count) => count + (active ? 1 : -1))}
                         />
+                        <Select
+                          id="default-language"
+                          label={t('settings.defaultLanguage')}
+                          value={data.settings.defaultLanguage || 'en'}
+                          disabled={saving}
+                          onChange={(event) => update('defaultLanguage', event.target.value)}
+                        >
+                          <option value="en">English (en)</option>
+                          <option value="ar">العربية (ar)</option>
+                        </Select>
+                        <Select
+                          id="default-theme"
+                          label={t('settings.defaultTheme')}
+                          value={data.settings.defaultTheme || 'light'}
+                          disabled={saving}
+                          onChange={(event) => update('defaultTheme', event.target.value)}
+                        >
+                          <option value="light">
+                            {isRTL ? 'الوضع الفاتح (Light)' : 'Light mode'}
+                          </option>
+                          <option value="dark">
+                            {isRTL ? 'الوضع الداكن (Dark)' : 'Dark mode'}
+                          </option>
+                        </Select>
                       </div>
                       <p className="description-sm">
                         {isRTL
@@ -190,26 +214,7 @@ export function SettingsPage() {
                       </Button>
                     </form>
                   )}
-                  {tab === 'currency' && (
-                    <div className="space-y-6">
-                      <form onSubmit={submit} className="space-y-4">
-                        <Select
-                          id="base-currency"
-                          label={t('settings.baseCurrency')}
-                          value={data.settings.baseCurrency}
-                          onChange={(event) => update('baseCurrency', event.target.value)}
-                        >
-                          {data.currencies.map((code) => (
-                            <option key={code}>{code}</option>
-                          ))}
-                        </Select>
-                        <Button type="submit" loading={saving}>
-                          {t('common.save')}
-                        </Button>
-                      </form>
-                      <CurrencySettingsPanel data={data} onSaved={setData} />
-                    </div>
-                  )}
+                  {tab === 'currency' && <CurrencySettingsPanel data={data} onSaved={setData} />}
                   {tab === 'activation' && <ActivationPanel />}
                 </div>
               </CardContent>

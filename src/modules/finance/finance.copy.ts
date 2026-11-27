@@ -32,6 +32,12 @@ const en = {
   actions: 'Actions',
   paid: 'Paid',
   balance: 'Bal',
+  outstandingBalance: 'Outstanding Balance',
+  financialStatus: 'Financial Status',
+  costPending: 'Cost Pending',
+  profitable: 'Profitable',
+  loss: 'Loss',
+  breakEven: 'Break-even',
   margin: 'Margin',
   notIssued: 'Not issued',
   noBookings: 'No booking financial records are available.',
@@ -78,6 +84,7 @@ const en = {
   noPayments: 'No payment records are available.',
   quarter: 'This Quarter',
   year: 'This Year',
+  all: 'All Time',
   custom: 'Custom Range',
   from: 'From',
   to: 'To',
@@ -141,6 +148,12 @@ const ar: Record<keyof typeof en, string> = {
   actions: 'الإجراءات',
   paid: 'المدفوع',
   balance: 'المتبقي',
+  outstandingBalance: 'الرصيد المتبقي',
+  financialStatus: 'الحالة المحاسبية',
+  costPending: 'تكلفة غير مسجلة',
+  profitable: 'مربح',
+  loss: 'خسارة',
+  breakEven: 'متعادل',
   margin: 'الهامش',
   notIssued: 'لم تُصدر',
   noBookings: 'لا توجد سجلات مالية للحجوزات حاليًا.',
@@ -185,6 +198,7 @@ const ar: Record<keyof typeof en, string> = {
   month: 'هذا الشهر',
   quarter: 'هذا الربع',
   year: 'هذا العام',
+  all: 'كل الفترات',
   custom: 'فترة مخصصة',
   from: 'من',
   to: 'إلى',
@@ -224,6 +238,11 @@ const enums: Record<string, [string, string]> = {
   draft: ['Draft', 'مسودة'],
   issued: ['Issued', 'صادرة'],
   void: ['Void', 'ملغاة'],
+  'void-payment': ['Voided', 'ملغاة'],
+  direct_settlement: ['Direct Settlement', 'تسوية مباشرة'],
+  invoice_usage: ['Balance Deduction', 'خصم من الرصيد'],
+  'Balance Deduction': ['Balance Deduction', 'خصم من الرصيد'],
+  'Direct Payment': ['Direct Payment', 'دفع مباشر'],
   customer: ['Customer', 'عميل'],
   supplier: ['Supplier', 'مورد'],
   standard: ['Standard Invoice', 'فاتورة قياسية'],
@@ -243,7 +262,38 @@ const enums: Record<string, [string, string]> = {
   Check: ['Check', 'شيك'],
   'Online Payment': ['Online Payment', 'دفع إلكتروني'],
   'Wire Transfer': ['Wire Transfer', 'حوالة بنكية'],
+  'one-day-tours': ['One Day Tours', 'جولات اليوم الواحد'],
+  'multi-days-tours': ['Multi-Day Tours', 'رحلات متعددة الأيام'],
+  'nile-cruises': ['Nile Cruises', 'كروز النيل'],
+  'shore-excursions': ['Shore Excursions', 'رحلات شاطئية'],
+  packages: ['Tour Packages', 'باقات سياحية'],
+  hotels: ['Hotels', 'فنادق'],
+  transfers: ['Transfers', 'انتقالات'],
+  uncategorized: ['Uncategorized', 'غير مصنّف'],
 };
+
+export function formatCategoryName(
+  slug: string | null | undefined,
+  isRTL: boolean,
+  fallback = '',
+): string {
+  if (!slug || slug === 'uncategorized') {
+    return isRTL ? 'غير مصنّف' : 'Uncategorized';
+  }
+  const match = enums[slug];
+  if (match) {
+    return isRTL ? match[1] : match[0];
+  }
+  return (
+    slug
+      .split(/[-_]+/)
+      .map((word) => word.charAt(0).toUpperCase() + word.slice(1).toLowerCase())
+      .join(' ') ||
+    fallback ||
+    slug
+  );
+}
+
 export function useFinanceCopy() {
   const locale = useLocale();
   return {

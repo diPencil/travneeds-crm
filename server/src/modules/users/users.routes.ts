@@ -30,6 +30,9 @@ import {
   readInvitation,
   acceptInvitation,
   recordUserEvent,
+  readRolePermissions,
+  saveRolePermissions,
+  resetRolePermissions,
 } from './users.service.js';
 
 export const usersRouter = Router();
@@ -49,12 +52,27 @@ usersRouter.get('/invitations', async (_request, response) => {
   );
   response.json(rows);
 });
+usersRouter.get('/permissions', async (_request, response) => {
+  response.json(await readRolePermissions());
+});
 usersRouter.get('/:id', async (request, response) => {
   response.json(
     await readUserDetails(uuidInput.parse(request.params.id), tokenHash(requestToken(request)!)),
   );
 });
 usersRouter.use(requireCsrf);
+const rolePermissionsSchema = z.object({
+  permissions: z.record(z.string(), z.enum(['granted', 'admin_only', 'not_granted'])),
+});
+usersRouter.put('/permissions', async (request, response) => {
+  const input = rolePermissionsSchema.parse(request.body);
+  const actorId = (response.locals.session as AuthSession).user.id;
+  response.json(await saveRolePermissions(input.permissions, actorId));
+});
+usersRouter.post('/permissions/reset', async (_request, response) => {
+  const actorId = (response.locals.session as AuthSession).user.id;
+  response.json(await resetRolePermissions(actorId));
+});
 usersRouter.post('/', async (request, response) => {
   response
     .status(201)

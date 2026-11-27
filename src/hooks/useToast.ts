@@ -1,5 +1,11 @@
 import { useState, useCallback } from 'react';
 
+export interface ToastAction {
+  label: string;
+  onClick?: () => void;
+  href?: string;
+}
+
 export interface ToastData {
   id: string;
   type: 'success' | 'error' | 'info' | 'warning';
@@ -7,6 +13,7 @@ export interface ToastData {
   message?: string;
   duration?: number;
   placement?: 'bottom-center';
+  action?: ToastAction;
 }
 
 export const useToast = () => {
@@ -29,8 +36,16 @@ export const useToast = () => {
   }, []);
 
   const success = useCallback(
-    (title: string, message?: string, duration?: number) => {
-      return addToast({ type: 'success', title, message, duration });
+    (title: string, message?: string, duration?: number, action?: ToastAction) => {
+      return addToast({ type: 'success', title, message, duration, action });
+    },
+    [addToast],
+  );
+
+  const saved = useCallback(
+    (duration?: number) => {
+      const isRTL = typeof document !== 'undefined' && document.documentElement.dir === 'rtl';
+      return addToast({ type: 'success', title: isRTL ? 'تم الحفظ' : 'Saved', duration });
     },
     [addToast],
   );
@@ -61,6 +76,7 @@ export const useToast = () => {
     addToast,
     removeToast,
     success,
+    saved,
     error,
     info,
     warning,

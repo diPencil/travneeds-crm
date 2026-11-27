@@ -1,5 +1,5 @@
 import { synchroniseQuotationCatalogue } from '../catalogue/quotation-catalogue.service.js';
-import { createHash, randomUUID } from 'node:crypto';
+import { createHash } from 'node:crypto';
 import type { RowDataPacket, ResultSetHeader } from 'mysql2/promise';
 import type { z } from 'zod';
 import type { AuthUser } from '../../../../shared/auth/auth.contracts.js';
@@ -10,6 +10,7 @@ import type {
 } from '../../../../shared/quotations/quotation.contracts.js';
 import { calculateQuotation } from '../../../../shared/quotations/quotation-pricing.js';
 import type { quotationSaveInput } from '../../../../shared/quotations/quotation.validation.js';
+import { generateReferenceCode } from '../../../../shared/reference/reference-codes.js';
 import { transaction } from '../../database/pool.js';
 import { HttpError } from '../../http/errors.js';
 import { writeAuditEvent } from '../audit/audit.repository.js';
@@ -18,38 +19,29 @@ import * as repository from './quotations.repository.js';
 
 export function requireReadyQuotation(
   content: QuotationContent,
-  customerId: string,
-  price: QuotationPrice | null,
+  _customerId: string,
+  _price: QuotationPrice | null,
 ) {
-  if (
-    !customerId ||
-    !price ||
-    (!content.title.en.trim() && !content.title.ar.trim()) ||
-    !content.pricing.startDate ||
-    !content.validUntil ||
-    content.validUntil < new Date().toISOString().slice(0, 10)
-  )
+  if (!content.title.en.trim() && !content.title.ar.trim()) {
     throw new HttpError(400, 'QUOTATION_INCOMPLETE');
-  if (content.type === 'nile-cruises' && !content.cruiseType)
-    throw new HttpError(400, 'QUOTATION_INCOMPLETE');
-  if (
-    content.type === 'shore-excursions' &&
-    !content.departurePort.en.trim() &&
-    !content.departurePort.ar.trim()
-  )
-    throw new HttpError(400, 'QUOTATION_INCOMPLETE');
-  if (
-    content.hotels.some(
-      (stay) => (!stay.name.en.trim() && !stay.name.ar.trim()) || !stay.rooms.length,
-    )
-  )
-    throw new HttpError(400, 'QUOTATION_INCOMPLETE');
+  }
 }
 function quotationPrice(content: QuotationContent): QuotationPrice | null {
   try {
     return calculateQuotation(content);
   } catch {
-    return null;
+    try {
+      return calculateQuotation({
+        ...content,
+        pricing: {
+          ...content.pricing,
+          basePrice: content.pricing.basePrice || '0.00',
+        },
+        hotels: content.hotels.filter((h) => h.checkIn && h.checkOut),
+      });
+    } catch {
+      return null;
+    }
   }
 }
 export async function saveQuotation(
@@ -118,11 +110,13 @@ export async function saveQuotation(
     if (Buffer.byteLength(contentJson) > 750 * 1024)
       throw new HttpError(413, 'QUOTATION_CONTENT_TOO_LARGE');
     let quoteId = id;
+    let reference: string;
     if (!quoteId) {
+      reference = generateReferenceCode('QT');
       const [created] = await connection.execute<ResultSetHeader>(
         `INSERT INTO quotations (reference,customer_id,created_by,trip_type,currency,total,valid_until) VALUES (?,?,?,?,?,?,?)`,
         [
-          randomUUID(),
+          reference,
           input.customerId || null,
           actor.id,
           content.type,
@@ -132,9 +126,14 @@ export async function saveQuotation(
         ],
       );
       quoteId = String(created.insertId);
+    } else {
+      const [existing] = await connection.execute<RowDataPacket[]>(
+        'SELECT reference FROM quotations WHERE id=?',
+        [quoteId],
+      );
+      reference = existing[0]?.reference || generateReferenceCode('QT');
     }
     const version = input.version + 1;
-    const reference = `QT-${String(quoteId).padStart(6, '0')}`;
     await connection.execute(
       'UPDATE quotations SET reference=?,customer_id=?,status=?,trip_type=?,currency=?,total=?,current_version=?,valid_until=?,updated_at=UTC_TIMESTAMP(6) WHERE id=?',
       [

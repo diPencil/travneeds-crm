@@ -13,9 +13,31 @@ import {
   convertLead,
   parseRecord,
 } from './crm.service.js';
-import { listInput, recordIdInput, convertLeadInput } from './crm.validation.js';
+import {
+  listInput,
+  recordIdInput,
+  convertLeadInput,
+  supplierFundInput,
+  supplierAdjustInput,
+  supplierStatementQueryInput,
+} from './crm.validation.js';
 import { customerFileSections } from '../../../../shared/crm/customer-file.contracts.js';
 import { readCustomerFile, readCustomerFilePage } from './customer-file.service.js';
+import {
+  readSupplierFile,
+  readSupplierStatement,
+  fundSupplierBalance,
+  adjustSupplierBalance,
+} from './supplier-file.service.js';
+import {
+  getPortalAccess,
+  enablePortalAccess,
+  disablePortalAccess,
+  resetPortalPassword,
+  loginAsCorporateCustomer,
+} from '../portal/portal.service.js';
+import { portalSessionCookie } from '../portal/portal.middleware.js';
+import { portalSessionCookieOptions } from '../portal/portal.routes.js';
 
 export const crmRouter = Router();
 crmRouter.use(requireSession);
@@ -71,8 +93,11 @@ crmRouter.get('/customers/:id/file', async (request, response) => {
     );
 });
 crmRouter.get('/customers/:id/file/:section', async (request, response) => {
-  const { page } = z
-    .object({ page: z.coerce.number().int().min(1).max(10000).default(1) })
+  const { page, pageSize } = z
+    .object({
+      page: z.coerce.number().int().min(1).max(10000).default(1),
+      pageSize: z.coerce.number().int().min(1).max(100).default(10),
+    })
     .strict()
     .parse(request.query);
   response
@@ -83,10 +108,92 @@ crmRouter.get('/customers/:id/file/:section', async (request, response) => {
         (response.locals.session as AuthSession).user,
         z.enum(customerFileSections).parse(request.params.section),
         page,
+        pageSize,
       ),
     );
 });
+crmRouter.get('/suppliers/:id/file', async (request, response) => {
+  response
+    .set('Cache-Control', 'no-store')
+    .json(
+      await readSupplierFile(
+        recordIdInput.parse(request.params.id),
+        (response.locals.session as AuthSession).user,
+      ),
+    );
+});
+crmRouter.get('/suppliers/:id/statement', async (request, response) => {
+  response
+    .set('Cache-Control', 'no-store')
+    .json(
+      await readSupplierStatement(
+        recordIdInput.parse(request.params.id),
+        supplierStatementQueryInput.parse(request.query),
+        (response.locals.session as AuthSession).user,
+      ),
+    );
+});
+crmRouter.get('/customers/:id/portal', requireAdmin, async (request, response) => {
+  const customerId = recordIdInput.parse(request.params.id);
+  response.json(await getPortalAccess(customerId));
+});
 crmRouter.use(requireCsrf);
+crmRouter.post('/suppliers/:id/fund', async (request, response) => {
+  const supplierId = recordIdInput.parse(request.params.id);
+  const input = supplierFundInput.parse(request.body);
+  response
+    .status(201)
+    .json(
+      await fundSupplierBalance(
+        supplierId,
+        input,
+        (response.locals.session as AuthSession).user.id,
+      ),
+    );
+});
+crmRouter.post('/suppliers/:id/adjust', async (request, response) => {
+  const supplierId = recordIdInput.parse(request.params.id);
+  const input = supplierAdjustInput.parse(request.body);
+  response
+    .status(201)
+    .json(
+      await adjustSupplierBalance(
+        supplierId,
+        input,
+        (response.locals.session as AuthSession).user.id,
+      ),
+    );
+});
+crmRouter.post('/customers/:id/portal/enable', requireAdmin, async (request, response) => {
+  const customerId = recordIdInput.parse(request.params.id);
+  const email = typeof request.body?.email === 'string' ? request.body.email : '';
+  const actorId = (response.locals.session as AuthSession).user.id;
+  response.status(200).json(await enablePortalAccess(customerId, email, actorId));
+});
+crmRouter.post('/customers/:id/portal/disable', requireAdmin, async (request, response) => {
+  const customerId = recordIdInput.parse(request.params.id);
+  const actorId = (response.locals.session as AuthSession).user.id;
+  await disablePortalAccess(customerId, actorId);
+  response.status(200).json({ success: true });
+});
+crmRouter.post('/customers/:id/portal/reset-password', requireAdmin, async (request, response) => {
+  const customerId = recordIdInput.parse(request.params.id);
+  const actorId = (response.locals.session as AuthSession).user.id;
+  response.status(200).json(await resetPortalPassword(customerId, actorId));
+});
+crmRouter.post('/customers/:id/portal/login-as', requireAdmin, async (request, response) => {
+  const customerId = recordIdInput.parse(request.params.id);
+  const actorId = (response.locals.session as AuthSession).user.id;
+  const result = await loginAsCorporateCustomer(customerId, actorId, {
+    requestIp: request.ip,
+    userAgent: request.get('User-Agent'),
+  });
+  response.cookie(portalSessionCookie, result.token, {
+    ...portalSessionCookieOptions,
+    maxAge: 8 * 60 * 60 * 1000,
+  });
+  response.status(200).json({ success: true, redirectUrl: '/portal' });
+});
 crmRouter.post('/:kind', async (request, response) => {
   const kind = kindInput.parse(request.params.kind);
   response

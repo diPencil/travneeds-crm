@@ -41,6 +41,17 @@ export const LocaleProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   }, [locale]);
 
   useEffect(() => {
+    const handleDefaultLocale = (event: Event) => {
+      const custom = event as CustomEvent<SupportedLocale>;
+      if (custom.detail && (custom.detail === 'en' || custom.detail === 'ar')) {
+        setLocale(custom.detail);
+      }
+    };
+    window.addEventListener('travneeds:default-locale', handleDefaultLocale);
+    return () => window.removeEventListener('travneeds:default-locale', handleDefaultLocale);
+  }, []);
+
+  useEffect(() => {
     if (typeof document === 'undefined') {
       return;
     }

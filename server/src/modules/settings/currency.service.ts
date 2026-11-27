@@ -1,6 +1,11 @@
 import { z } from 'zod';
 import type { RowDataPacket } from 'mysql2/promise';
-import { convertCurrencyAmount } from '../../../../shared/currency/currency-money.js';
+import {
+  convertCurrencyAmount,
+  invertCurrencyAmount,
+  invertCurrencyRate,
+  crossCurrencyAmount,
+} from '../../../../shared/currency/currency-money.js';
 import { pool, transaction } from '../../database/pool.js';
 import { HttpError } from '../../http/errors.js';
 import { writeAuditEvent } from '../audit/audit.repository.js';
@@ -67,26 +72,93 @@ export async function convertStoredCurrency(input: z.infer<typeof currencyConver
   if (input.baseCurrency === input.quoteCurrency)
     return {
       ...input,
-      convertedAmount: convertCurrencyAmount(input.amount, '1'),
+      convertedAmount: convertCurrencyAmount(input.amount, '1.00000000'),
       rate: '1.00000000',
       effectiveAt: null,
       source: 'same_currency',
     };
-  const [rows] = await pool.execute<RowDataPacket[]>(
-    `SELECT rate,effective_at AS effectiveAt,source FROM currency_rates
-    WHERE base_currency=? AND quote_currency=? AND effective_at<=UTC_TIMESTAMP(6)`,
-    [input.baseCurrency, input.quoteCurrency],
+
+  const [rates] = await pool.execute<RowDataPacket[]>(
+    `SELECT base_currency AS baseCurrency, quote_currency AS quoteCurrency, CAST(rate AS CHAR) AS rate, effective_at AS effectiveAt, source
+     FROM currency_rates
+     WHERE effective_at <= UTC_TIMESTAMP(6)`,
   );
-  if (!rows[0]) throw new HttpError(409, 'CURRENCY_RATE_UNAVAILABLE');
+
+  const from = input.baseCurrency;
+  const to = input.quoteCurrency;
+
   try {
-    return {
-      ...input,
-      convertedAmount: convertCurrencyAmount(input.amount, rows[0].rate),
-      rate: rows[0].rate,
-      effectiveAt: rows[0].effectiveAt,
-      source: rows[0].source,
-    };
-  } catch {
+    // 1. Direct rate: from -> to
+    const direct = rates.find((r) => r.baseCurrency === from && r.quoteCurrency === to);
+    if (direct) {
+      return {
+        ...input,
+        convertedAmount: convertCurrencyAmount(input.amount, direct.rate),
+        rate: direct.rate,
+        effectiveAt: direct.effectiveAt,
+        source: direct.source,
+      };
+    }
+
+    // 2. Inverse rate: to -> from
+    const inverse = rates.find((r) => r.baseCurrency === to && r.quoteCurrency === from);
+    if (inverse) {
+      const invRate = invertCurrencyRate(inverse.rate);
+      return {
+        ...input,
+        convertedAmount: invertCurrencyAmount(input.amount, inverse.rate),
+        rate: invRate,
+        effectiveAt: inverse.effectiveAt,
+        source: `${inverse.source} (Inverse: 1 ${from} = ${invRate} ${to})`,
+      };
+    }
+
+    // 3. Cross-Currency rate via common anchor currency
+    // Case A: Anchor A where A -> from and A -> to exist (e.g. USD -> EUR and USD -> EGP)
+    for (const rFrom of rates.filter((r) => r.quoteCurrency === from)) {
+      const anchor = rFrom.baseCurrency;
+      const rTo = rates.find((r) => r.baseCurrency === anchor && r.quoteCurrency === to);
+      if (rTo) {
+        const { convertedAmount, rate: crossRate } = crossCurrencyAmount(
+          input.amount,
+          rFrom.rate,
+          rTo.rate,
+        );
+        return {
+          ...input,
+          convertedAmount,
+          rate: crossRate,
+          effectiveAt: rTo.effectiveAt > rFrom.effectiveAt ? rTo.effectiveAt : rFrom.effectiveAt,
+          source: `${rFrom.source} / ${rTo.source} (Cross via ${anchor})`,
+        };
+      }
+    }
+
+    // Case B: from -> A and A -> to
+    for (const rFrom of rates.filter((r) => r.baseCurrency === from)) {
+      const anchor = rFrom.quoteCurrency;
+      const rTo = rates.find((r) => r.baseCurrency === anchor && r.quoteCurrency === to);
+      if (rTo) {
+        const amountInAnchor = convertCurrencyAmount(input.amount, rFrom.rate);
+        const convertedAmount = convertCurrencyAmount(amountInAnchor, rTo.rate);
+        const { rate: crossRate } = crossCurrencyAmount(
+          '1.00',
+          invertCurrencyRate(rFrom.rate),
+          rTo.rate,
+        );
+        return {
+          ...input,
+          convertedAmount,
+          rate: crossRate,
+          effectiveAt: rTo.effectiveAt > rFrom.effectiveAt ? rTo.effectiveAt : rFrom.effectiveAt,
+          source: `${rFrom.source} / ${rTo.source} (Cross via ${anchor})`,
+        };
+      }
+    }
+
+    throw new HttpError(409, 'CURRENCY_RATE_UNAVAILABLE');
+  } catch (err) {
+    if (err instanceof HttpError) throw err;
     throw new HttpError(400, 'INVALID_CONVERSION_AMOUNT');
   }
 }

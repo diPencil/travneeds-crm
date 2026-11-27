@@ -1,0 +1,3 @@
+ALTER TABLE project_settings
+  ADD COLUMN IF NOT EXISTS default_language VARCHAR(5) NOT NULL DEFAULT 'en',
+  ADD COLUMN IF NOT EXISTS default_theme VARCHAR(10) NOT NULL DEFAULT 'light';

@@ -14,6 +14,9 @@ All `/api/users` routes require an administrator session.
 | POST | /api/users/:id/revoke-sessions | Revokes sessions; keepCurrent=true preserves the caller's current session |
 | GET | /api/users/logs | Paged actual events with module/severity/search filters |
 | GET | /api/users/logs/export | All filtered events, up to 10,000 |
+| GET | /api/users/permissions | Current role permission overrides map |
+| PUT | /api/users/permissions | Admin-only, Origin, CSRF. Saves module/action permission status overrides |
+| POST | /api/users/permissions/reset | Admin-only, Origin, CSRF. Resets all permission overrides to system defaults |
 | GET | /api/users/:id | User details, personal fields, sessions, capabilities, activity and metrics |
 | POST | /api/users/:id/message | Persists an internal notification to an active account |
 | GET | /api/users/invitations | Latest 200 invitations without token/digest |
@@ -37,6 +40,10 @@ Employees and administrators share the single-company directories. Only administ
 | GET | /api/crm/:kind/:id | Persisted details |
 | GET | /api/crm/customers/:id/file | Customer profile and scoped summary, verified net receipts grouped by currency for admins |
 | GET | /api/crm/customers/:id/file/:section | Paginated timeline, leads, quotations, bookings, payments, invoices, inbox or emails, with the same ownership as each module |
+| GET | /api/crm/suppliers/:id/file | Supplier profile, multi-currency balances, funded/used totals, and recent ledger entries |
+| GET | /api/crm/suppliers/:id/statement | Comprehensive running-balance supplier statement with opening/closing balances and period filters |
+| POST | /api/crm/suppliers/:id/fund | Funds supplier balance with amount, currency, transaction date, payment method, external ref, notes |
+| POST | /api/crm/suppliers/:id/adjust | Adjusts supplier balance with signed amount (or explicit direction + positive amount), currency, reason, and transaction date |
 | POST | /api/crm/:kind | Creates record with server-assigned creator |
 | PATCH | /api/crm/:kind/:id | Complete validated details plus version |
 | PATCH | /api/crm/:kind/:id/archive | Admin-only `{version, archived}`; reversible |

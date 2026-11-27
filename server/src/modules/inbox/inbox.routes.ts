@@ -14,6 +14,7 @@ import {
   linkInboxCustomer,
   linkInboxLead,
   receiveMeta,
+  sendCustomerDirectMessage,
   setThreadState,
   staffReply,
 } from './inbox.service.js';
@@ -37,6 +38,7 @@ inboxRouter.get('/', async (request, response) => {
       status: state.optional(),
       leadId: numericId.optional(),
       page: z.coerce.number().int().min(1).max(10000).default(1),
+      pageSize: z.coerce.number().int().min(1).max(100).default(50),
     })
     .strict()
     .parse(request.query);
@@ -91,6 +93,25 @@ inboxRouter.post('/:id/messages', requireCsrf, limiter(30), async (request, resp
       ),
     );
 });
+inboxRouter.post(
+  '/customers/:customerId/messages',
+  requireCsrf,
+  limiter(30),
+  async (request, response) => {
+    const customerId = numericId.parse(request.params.customerId);
+    const input = messageInput.parse(request.body);
+    response
+      .status(201)
+      .json(
+        await sendCustomerDirectMessage(
+          response.locals.session.user,
+          customerId,
+          input.body,
+          input.requestKey,
+        ),
+      );
+  },
+);
 export const publicInboxRouter = Router();
 publicInboxRouter.use(limiter(45));
 publicInboxRouter.get('/:id', async (request, response) => {

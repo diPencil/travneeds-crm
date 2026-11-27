@@ -19,10 +19,10 @@ quotationsRouter.use(requireSession);
 quotationsRouter.use(quotationDocumentsRouter);
 quotationsRouter.get('/options', async (_request, response) => {
   const [customers] = await pool.query<RowDataPacket[]>(
-    "SELECT CAST(id AS CHAR) AS id,full_name AS name,email,phone FROM customers WHERE archived_at IS NULL AND status<>'Suspended' ORDER BY full_name",
+    "SELECT CAST(id AS CHAR) AS id,reference_code AS referenceCode,full_name AS name,email,phone FROM customers WHERE archived_at IS NULL AND status<>'Suspended' ORDER BY full_name",
   );
   const [suppliers] = await pool.query<RowDataPacket[]>(
-    "SELECT CAST(id AS CHAR) AS id,full_name AS name FROM suppliers WHERE archived_at IS NULL AND status='Active' ORDER BY full_name",
+    "SELECT CAST(id AS CHAR) AS id,reference_code AS referenceCode,full_name AS name FROM suppliers WHERE archived_at IS NULL AND status='Active' ORDER BY full_name",
   );
   const [settings] = await pool.query<RowDataPacket[]>(
     'SELECT base_currency AS baseCurrency FROM project_settings WHERE id=1',

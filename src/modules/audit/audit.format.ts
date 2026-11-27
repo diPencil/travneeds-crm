@@ -13,6 +13,7 @@ const labels: Record<string, TranslationKey> = {
   'bookings.cancelled': 'audit.bookingCancelled',
   'catalogue.created': 'audit.catalogueCreated',
   'catalogue.updated': 'audit.catalogueUpdated',
+  'catalogue.deleted': 'audit.catalogueDeleted',
   'users.created': 'audit.userCreated',
   'users.updated': 'audit.userUpdated',
   'users.invited': 'audit.userInvited',

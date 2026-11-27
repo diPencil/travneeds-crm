@@ -20,7 +20,21 @@ export function sanitizeQuotationContent(content: QuotationContent): QuotationCo
     ...item,
     description: rich(item.description),
   }));
-  result.hotels = result.hotels.map((stay) => ({ ...stay, description: rich(stay.description) }));
+  result.hotels = result.hotels.map((stay) => ({
+    ...stay,
+    description: rich(stay.description),
+    rooms: stay.rooms.map((room) => {
+      const childCount = Math.max(0, Math.floor(room.children || 0));
+      const childAges = Array.isArray(room.childAges) ? [...room.childAges] : [];
+      while (childAges.length < childCount) childAges.push(7);
+      if (childAges.length > childCount) childAges.length = childCount;
+      return {
+        ...room,
+        children: childCount,
+        childAges,
+      };
+    }),
+  }));
   return result;
 }
 export function quotationMediaIds(content: QuotationContent): string[] {

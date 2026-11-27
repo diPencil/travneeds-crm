@@ -13,6 +13,7 @@ export const profileInput = z
     email: z.string().trim().email().max(254),
     phone: z.string().trim().max(30),
     avatarGender: z.enum(['male', 'female']),
+    avatarUrl: z.string().max(2097152).nullable().optional(),
     version: z.number().int().nonnegative(),
   })
   .strict();
@@ -36,13 +37,13 @@ accountRouter.patch('/profile', requireSession, requireCsrf, async (request, res
       );
       if (profiles[0]) {
         await connection.execute(
-          'UPDATE user_profiles SET phone = ?, avatar_gender = ?, version = version + 1 WHERE user_id = ?',
-          [input.phone || null, input.avatarGender, user.id],
+          'UPDATE user_profiles SET phone = ?, avatar_gender = ?, avatar_url = ?, version = version + 1 WHERE user_id = ?',
+          [input.phone || null, input.avatarGender, input.avatarUrl || null, user.id],
         );
       } else {
         await connection.execute(
-          'INSERT INTO user_profiles (user_id, phone, avatar_gender) VALUES (?, ?, ?)',
-          [user.id, input.phone || null, input.avatarGender],
+          'INSERT INTO user_profiles (user_id, phone, avatar_gender, avatar_url) VALUES (?, ?, ?, ?)',
+          [user.id, input.phone || null, input.avatarGender, input.avatarUrl || null],
         );
       }
       await connection.execute(

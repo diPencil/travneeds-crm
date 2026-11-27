@@ -5,6 +5,7 @@ import type {
   MonthlyLicenseActivation,
 } from '../../../shared/settings/settings.contracts';
 import { Button } from '../../components/ui/Button';
+import { ConfirmationModal } from '../../components/ui/ConfirmationModal';
 import { DataState } from '../../components/ui/DataState';
 import { StatusBadge } from '../../components/ui/StatusBadge';
 import { useToastContext } from '../../hooks/useToastContext';
@@ -23,6 +24,7 @@ export function ActivationPanel() {
   const [issued, setIssued] = useState<MonthlyLicenseActivation | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const [confirmOpen, setConfirmOpen] = useState(false);
   const license = issued?.license ?? (resource.error ? null : resource.data);
 
   async function activate() {
@@ -96,7 +98,7 @@ export function ActivationPanel() {
               ? 'يصدر التفعيل المحلي مرة واحدة ويستمر شهرًا من تاريخ الإصدار.'
               : 'Local activation starts a one-month term and is issued once per installation.'}
           </p>
-          <Button type="button" loading={busy} onClick={() => void activate()}>
+          <Button type="button" loading={busy} onClick={() => setConfirmOpen(true)}>
             {isRTL ? 'تفعيل لمدة شهر' : 'Activate for one month'}
           </Button>
         </div>
@@ -105,6 +107,24 @@ export function ActivationPanel() {
         <p role="alert" className="text-sm text-rose-700 dark:text-rose-400">
           {error}
         </p>
+      )}
+      {confirmOpen && (
+        <ConfirmationModal
+          isOpen={confirmOpen}
+          title={isRTL ? 'تأكيد تفعيل الترخيص' : 'Confirm License Activation'}
+          message={
+            isRTL
+              ? 'هل أنت متأكد من تفعيل ترخيص المنشأة لمدة شهر؟ يُصدر هذا التفعيل مرة واحدة فقط.'
+              : 'Are you sure you want to activate the one-month local license? This activation is issued once per installation.'
+          }
+          variant="warning"
+          isLoading={busy}
+          onClose={() => setConfirmOpen(false)}
+          onConfirm={() => {
+            setConfirmOpen(false);
+            void activate();
+          }}
+        />
       )}
     </section>
   );

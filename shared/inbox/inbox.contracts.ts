@@ -13,8 +13,15 @@ export interface InboxThread {
   unread: number;
   quotationId: string | null;
   customerId: string | null;
+  customerReference?: string | null;
+  customerAvatar?: string | null;
+  customerEmail?: string | null;
+  customerPhone?: string | null;
   leadId: string | null;
+  leadReference?: string | null;
   directCustomerId: string | null;
+  lastMessageBody?: string | null;
+  lastMessageDirection?: 'incoming' | 'outgoing' | null;
 }
 export interface InboxMessage {
   id: string;
@@ -32,4 +39,5 @@ export interface IncomingMessagePreview {
   preview: string;
   unread: boolean;
   createdAt: string;
+  customerAvatar?: string | null;
 }

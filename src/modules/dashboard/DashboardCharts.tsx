@@ -13,23 +13,25 @@ import { Select } from '../../components/ui/Select';
 import { useLocale } from '../../localization/useLocale';
 import { getIntlLocale } from '../../localization/config';
 import { useBranding } from '../settings/useBranding';
+import { useTheme } from '../../hooks/useTheme';
 import { crmLabel } from '../crm/crm.labels';
 
 const sourceColors: Record<DashboardOverview['leadSources'][number]['source'], string> = {
-  Website: '#2563eb',
+  Website: '#2563EB',
   'Social Media': '#10b981',
   Referral: '#8b5cf6',
   Email: '#0e7490',
   'Walk-in': '#b45309',
-  'Cold Call': '#be185d',
-  'Facebook Messenger': '#1d4ed8',
-  Instagram: '#db2777',
-  WhatsApp: '#15803d',
+  'Cold Call': '#F59E0B',
+  'Facebook Messenger': '#06B6D4',
+  Instagram: '#EC4899',
+  WhatsApp: '#16A34A',
 };
 
 export function DashboardCharts({ data }: { data: DashboardOverview }) {
   const { t, locale, isRTL } = useLocale();
   const { branding } = useBranding();
+  const { theme } = useTheme();
   const [period, setPeriod] = useState<DashboardPeriod>('monthly');
   const trend = data.trend[period];
   const intlLocale = getIntlLocale(locale);
@@ -42,30 +44,146 @@ export function DashboardCharts({ data }: { data: DashboardOverview }) {
   const numbers = new Intl.NumberFormat(intlLocale);
   const brand = branding?.primaryColor ?? '#2563eb';
   const leadColors = data.leadSources.map(({ source }) => sourceColors[source]);
+  const maxVal = Math.max(...trend.map((point) => Math.max(point.quotations, point.bookings)), 3);
   const trendOptions: ApexOptions = {
     chart: {
       type: 'area',
       toolbar: { show: false },
-      animations: { enabled: false },
+      animations: { enabled: true, speed: 800 },
       background: 'transparent',
       fontFamily: 'inherit',
     },
     colors: [brand, '#0d9488'],
     dataLabels: { enabled: false },
-    stroke: { curve: 'straight', width: 2 },
-    fill: { type: 'gradient', gradient: { opacityFrom: 0.35, opacityTo: 0.08 } },
-    xaxis: { categories: labels, labels: { style: { colors: 'currentColor' } } },
-    yaxis: {
-      min: 0,
-      decimalsInFloat: 0,
-      forceNiceScale: true,
-      labels: {
-        style: { colors: 'currentColor' },
-        formatter: (value) => (Number.isInteger(value) ? numbers.format(value) : ''),
+    stroke: { curve: 'smooth', width: 3.5 },
+    fill: {
+      type: 'gradient',
+      gradient: {
+        shade: 'light',
+        type: 'vertical',
+        shadeIntensity: 0.5,
+        opacityFrom: 0.45,
+        opacityTo: 0.02,
+        stops: [0, 85, 100],
       },
     },
-    tooltip: { theme: 'light', shared: true, intersect: false },
-    legend: { position: 'bottom', labels: { colors: 'currentColor' } },
+    grid: {
+      show: true,
+      strokeDashArray: 4,
+      borderColor: 'rgba(148, 163, 184, 0.25)',
+      xaxis: {
+        lines: {
+          show: true,
+        },
+      },
+      yaxis: {
+        lines: {
+          show: false,
+        },
+      },
+      padding: {
+        top: 10,
+        right: isRTL ? 15 : 25,
+        bottom: 10,
+        left: isRTL ? 25 : 15,
+      },
+    },
+    markers: {
+      size: 0,
+      strokeColors: '#ffffff',
+      strokeWidth: 2,
+      hover: {
+        size: 6,
+        sizeOffset: 2,
+      },
+    },
+    xaxis: {
+      categories: labels,
+      axisBorder: { show: false },
+      axisTicks: { show: false },
+      labels: {
+        style: {
+          colors: '#94a3b8',
+          fontSize: '11px',
+          fontWeight: 600,
+        },
+      },
+    },
+    yaxis: [
+      {
+        seriesName: t('nav.quotations'),
+        min: 0,
+        max: maxVal,
+        forceNiceScale: true,
+        decimalsInFloat: 0,
+        title: {
+          text: t('nav.quotations'),
+          style: {
+            color: brand,
+            fontSize: '11px',
+            fontWeight: 700,
+          },
+        },
+        labels: {
+          style: {
+            colors: brand,
+            fontSize: '11px',
+            fontWeight: 600,
+          },
+          formatter: (value) => (Number.isInteger(value) ? numbers.format(value) : ''),
+        },
+      },
+      {
+        seriesName: t('nav.bookings'),
+        opposite: true,
+        min: 0,
+        max: maxVal,
+        forceNiceScale: true,
+        decimalsInFloat: 0,
+        title: {
+          text: t('nav.bookings'),
+          style: {
+            color: '#0d9488',
+            fontSize: '11px',
+            fontWeight: 700,
+          },
+        },
+        labels: {
+          style: {
+            colors: '#64748b',
+            fontSize: '11px',
+            fontWeight: 600,
+          },
+          formatter: (value) => (Number.isInteger(value) ? numbers.format(value) : ''),
+        },
+      },
+    ],
+    tooltip: {
+      theme: theme === 'dark' ? 'dark' : 'light',
+      shared: true,
+      intersect: false,
+      style: {
+        fontSize: '12px',
+        fontFamily: 'inherit',
+      },
+      y: {
+        formatter: (val) => numbers.format(val),
+      },
+    },
+    legend: {
+      position: 'bottom',
+      horizontalAlign: 'center',
+      fontSize: '12px',
+      fontWeight: 600,
+      itemMargin: { horizontal: 14, vertical: 8 },
+      markers: {
+        shape: 'circle',
+        size: 5,
+      },
+      labels: {
+        colors: 'currentColor',
+      },
+    },
   };
   const emptyClass =
     'grid min-h-48 place-items-center px-4 text-center text-sm text-slate-500 dark:text-slate-400';
@@ -104,7 +222,7 @@ export function DashboardCharts({ data }: { data: DashboardOverview }) {
                     { name: t('nav.bookings'), data: trend.map((point) => point.bookings) },
                   ]}
                   type="area"
-                  height={245}
+                  height={270}
                 />
               </div>
               <ul className="sr-only" aria-label={t('dashboard.charts.travelTrend')}>
@@ -164,6 +282,16 @@ export function DashboardCharts({ data }: { data: DashboardOverview }) {
                     labels: data.leadSources.map(({ source }) => crmLabel(source, isRTL)),
                     colors: leadColors,
                     legend: { show: false },
+                    tooltip: {
+                      theme: theme === 'dark' ? 'dark' : 'light',
+                      style: {
+                        fontSize: '12px',
+                        fontFamily: 'inherit',
+                      },
+                      y: {
+                        formatter: (val: number) => numbers.format(val),
+                      },
+                    },
                     dataLabels: { enabled: false },
                     stroke: { show: false },
                     plotOptions: {

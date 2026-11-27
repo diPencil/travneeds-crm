@@ -23,6 +23,7 @@ import { quotationsRouter } from './modules/quotations/quotations.routes.js';
 import { quotationMediaRouter } from './modules/quotations/quotation-media.routes.js';
 import { translationRouter } from './modules/translation/translation.routes.js';
 import { publicQuotationsRouter } from './modules/quotations/quotation-documents.routes.js';
+import { portalRouter } from './modules/portal/portal.routes.js';
 
 export const app = express();
 app.disable('x-powered-by');
@@ -65,6 +66,7 @@ app.use('/api/quotations', quotationsRouter);
 app.use('/api/public/quotations', publicQuotationsRouter);
 app.use('/api/quotation-media', quotationMediaRouter);
 app.use('/api/content-translation', translationRouter);
+app.use('/api/portal', portalRouter);
 // API misses return JSON even when the same process serves browser routes.
 app.use('/api', (_request, response) =>
   response.status(404).json({ error: { code: 'NOT_FOUND' } }),

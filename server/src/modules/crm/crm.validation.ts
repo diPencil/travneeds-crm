@@ -63,15 +63,93 @@ export const supplierInput = z
 export const recordIdInput = z.string().regex(/^[1-9]\d{0,18}$/);
 export const recordVersionInput = z.object({ version: z.number().int().positive() }).strict();
 export const convertLeadInput = recordVersionInput.extend({ customerId: recordIdInput.optional() });
-export const listInput = z
+export const listInput = z.object({
+  search: z.string().trim().max(160).default(''),
+  status: z.string().max(30).default(''),
+  type: z.string().max(30).default(''),
+  source: z.string().max(30).default(''),
+  agent: z.union([z.literal(''), z.string().uuid()]).default(''),
+  overdue: z
+    .union([z.enum(['true', 'false']), z.literal('')])
+    .transform((val) => (val === 'true' ? 'true' : 'false'))
+    .default('false'),
+  archived: z
+    .union([z.enum(['true', 'false']), z.literal('')])
+    .transform((val) => (val === 'true' ? 'true' : 'false'))
+    .default('false'),
+  page: z.coerce.number().int().min(1).max(100000).default(1),
+  pageSize: z.coerce.number().int().min(1).max(100).default(50),
+  sortKey: z.string().max(50).optional(),
+  sortDirection: z.enum(['asc', 'desc']).optional(),
+  exportAll: z
+    .union([z.enum(['true', 'false']), z.literal('')])
+    .transform((val) => (val === 'true' ? 'true' : 'false'))
+    .default('false'),
+});
+
+export const supplierFundInput = z
   .object({
-    search: z.string().trim().max(160).default(''),
-    status: z.string().max(30).default(''),
+    amount: z.string().regex(/^(0|[1-9]\d{0,12})\.\d{2}$|^[1-9]\d{0,12}(\.\d{1,2})?$/),
+    currency: z
+      .string()
+      .trim()
+      .regex(/^[A-Z]{3}$/)
+      .refine((code) => Intl.supportedValuesOf('currency').includes(code)),
+    transactionDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+    paymentMethod: z.string().trim().min(1).max(40),
+    externalReference: optionalText(128).optional(),
+    notes: optionalText(2000).optional(),
+  })
+  .strict()
+  .refine(
+    (data) => {
+      const num = parseFloat(data.amount);
+      return !isNaN(num) && num > 0;
+    },
+    { message: 'Amount must be greater than zero' },
+  );
+
+export const supplierAdjustInput = z
+  .object({
+    amount: z.string().regex(/^-?(0|[1-9]\d{0,12})(\.\d{1,2})?$/),
+    currency: z
+      .string()
+      .trim()
+      .regex(/^[A-Z]{3}$/)
+      .refine((code) => Intl.supportedValuesOf('currency').includes(code)),
+    reason: z.string().trim().min(1).max(500),
+    transactionDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+    direction: z.enum(['credit', 'debit']).optional(),
+  })
+  .strict()
+  .refine(
+    (data) => {
+      const num = parseFloat(data.amount);
+      return !isNaN(num) && num !== 0;
+    },
+    { message: 'Adjustment amount must not be zero' },
+  );
+
+export const supplierStatementQueryInput = z
+  .object({
+    currency: z.string().trim().max(3).default(''),
+    startDate: z
+      .string()
+      .regex(/^\d{4}-\d{2}-\d{2}$/)
+      .optional()
+      .or(z.literal('')),
+    endDate: z
+      .string()
+      .regex(/^\d{4}-\d{2}-\d{2}$/)
+      .optional()
+      .or(z.literal('')),
     type: z.string().max(30).default(''),
-    source: z.string().max(30).default(''),
-    agent: z.union([z.literal(''), z.string().uuid()]).default(''),
-    overdue: z.enum(['true', 'false']).default('false'),
-    archived: z.enum(['true', 'false']).default('false'),
+    search: z.string().trim().max(160).default(''),
     page: z.coerce.number().int().min(1).max(100000).default(1),
+    pageSize: z.coerce.number().int().min(1).max(100).default(50),
+    exportAll: z
+      .union([z.enum(['true', 'false']), z.literal('')])
+      .transform((val) => (val === 'true' ? 'true' : 'false'))
+      .default('false'),
   })
   .strict();

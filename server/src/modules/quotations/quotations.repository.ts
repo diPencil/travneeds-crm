@@ -13,7 +13,7 @@ import { HttpError } from '../../http/errors.js';
 
 export const actualStatus =
   "CASE WHEN q.valid_until<UTC_DATE() AND q.status NOT IN ('draft','booked','declined') THEN 'expired' ELSE q.status END";
-const columns = `CAST(q.id AS CHAR) AS id,q.reference,CAST(q.customer_id AS CHAR) AS customerId,c.full_name AS customerName,q.trip_type AS type,
+const columns = `CAST(q.id AS CHAR) AS id,q.reference,q.legacy_reference AS legacyReference,CAST(q.customer_id AS CHAR) AS customerId,c.full_name AS customerName,q.trip_type AS type,
   ${actualStatus} AS status,q.currency,q.total,q.current_version AS version,q.valid_until AS validUntil,q.created_at AS createdAt,q.updated_at AS updatedAt,q.created_by AS createdBy`;
 export function actorScope(actor: AuthUser, alias = 'q') {
   return actor.roles.includes('admin')
@@ -59,7 +59,14 @@ export function quotationFromRow(row: RowDataPacket): QuotationDocument {
   };
 }
 export async function listQuotations(
-  query: { search: string; status: string; type: string; page: number },
+  query: {
+    search: string;
+    status: string;
+    type: string;
+    page: number;
+    pageSize?: number;
+    exportAll?: boolean;
+  },
   actor: AuthUser,
 ): Promise<QuotationDirectory> {
   const scope = actorScope(actor);
@@ -85,10 +92,10 @@ export async function listQuotations(
   const values = [...scope.values];
   if (query.search) {
     clauses.push(
-      "(q.reference LIKE ? ESCAPE '!' OR c.full_name LIKE ? ESCAPE '!' OR JSON_UNQUOTE(JSON_EXTRACT(r.content_json,'$.title.en')) LIKE ? ESCAPE '!' OR JSON_UNQUOTE(JSON_EXTRACT(r.content_json,'$.title.ar')) LIKE ? ESCAPE '!')",
+      "(q.reference LIKE ? ESCAPE '!' OR q.legacy_reference LIKE ? ESCAPE '!' OR c.full_name LIKE ? ESCAPE '!' OR c.reference_code LIKE ? ESCAPE '!' OR JSON_UNQUOTE(JSON_EXTRACT(r.content_json,'$.title.en')) LIKE ? ESCAPE '!' OR JSON_UNQUOTE(JSON_EXTRACT(r.content_json,'$.title.ar')) LIKE ? ESCAPE '!' OR CAST(q.id AS CHAR) LIKE ? ESCAPE '!' OR CONCAT('QT-', q.id) LIKE ? ESCAPE '!' OR CONCAT('TN-QT-', q.id) LIKE ? ESCAPE '!')",
     );
     const pattern = `%${query.search.replace(/[!%_]/g, '!$&')}%`;
-    values.push(pattern, pattern, pattern, pattern);
+    values.push(pattern, pattern, pattern, pattern, pattern, pattern, pattern, pattern, pattern);
   }
   if (query.status) {
     clauses.push(`${actualStatus}=?`);
@@ -100,9 +107,13 @@ export async function listQuotations(
   }
   const from = `FROM quotations q LEFT JOIN customers c ON c.id=q.customer_id JOIN quotation_revisions r ON r.quotation_id=q.id AND r.version=q.current_version WHERE ${clauses.join(' AND ')}`;
   const [totals] = await pool.execute<RowDataPacket[]>(`SELECT COUNT(*) AS total ${from}`, values);
+  const total = Number(totals[0].total);
+  if (query.exportAll && total > 10000) throw new HttpError(422, 'EXPORT_TOO_LARGE');
+  const pageSize = query.exportAll ? 10000 : (query.pageSize ?? 50);
+  const offset = query.exportAll ? 0 : (query.page - 1) * pageSize;
   const [rows] = await pool.execute<RowDataPacket[]>(
-    `SELECT ${columns},r.content_json ${from} ORDER BY q.updated_at DESC,q.id DESC LIMIT 30 OFFSET ?`,
-    [...values, (query.page - 1) * 30],
+    `SELECT ${columns},r.content_json ${from} ORDER BY q.updated_at DESC,q.id DESC LIMIT ? OFFSET ?`,
+    [...values, pageSize, offset],
   );
   const quotations = rows.map(
     (row) =>
@@ -123,7 +134,7 @@ export async function listQuotations(
         createdBy: row.createdBy,
       }) as QuotationSummary,
   );
-  return { quotations, total: Number(totals[0].total), metrics, page: query.page, pageSize: 30 };
+  return { quotations, total: Number(totals[0].total), metrics, page: query.page, pageSize };
 }
 export async function readQuotationContext(connection: PoolConnection, customerId: string) {
   const [settings] = await connection.query<RowDataPacket[]>(
@@ -133,12 +144,13 @@ export async function readQuotationContext(connection: PoolConnection, customerI
   let customer: QuotationDocument['customer'] = null;
   if (customerId) {
     const [rows] = await connection.execute<RowDataPacket[]>(
-      "SELECT CAST(id AS CHAR) AS id,full_name AS fullName,email,phone FROM customers WHERE id=? AND archived_at IS NULL AND status<>'Suspended'",
+      "SELECT CAST(id AS CHAR) AS id,reference_code AS referenceCode,full_name AS fullName,email,phone FROM customers WHERE id=? AND archived_at IS NULL AND status<>'Suspended'",
       [customerId],
     );
     if (!rows[0]) throw new HttpError(400, 'CUSTOMER_UNAVAILABLE');
     customer = {
       id: String(rows[0].id),
+      referenceCode: rows[0].referenceCode || null,
       fullName: rows[0].fullName,
       email: rows[0].email,
       phone: rows[0].phone,

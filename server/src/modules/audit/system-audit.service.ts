@@ -9,14 +9,15 @@ import {
 import { pool } from '../../database/pool.js';
 import { HttpError } from '../../http/errors.js';
 
-export const systemAuditQuery = z
-  .object({
-    search: z.string().trim().max(160).default(''),
-    module: z.union([z.literal(''), z.enum(auditModules)]).default(''),
-    severity: z.union([z.literal(''), z.enum(auditSeverities)]).default(''),
-    page: z.coerce.number().int().min(1).max(100000).default(1),
-  })
-  .strict();
+export const systemAuditQuery = z.object({
+  search: z.string().trim().max(160).default(''),
+  module: z.union([z.literal(''), z.enum(auditModules)]).default(''),
+  severity: z.union([z.literal(''), z.enum(auditSeverities)]).default(''),
+  page: z.coerce.number().int().min(1).max(100000).default(1),
+  pageSize: z.coerce.number().int().min(1).max(100).default(50),
+  sortKey: z.string().max(50).optional(),
+  sortDirection: z.enum(['asc', 'desc']).optional(),
+});
 const eventProjection = `SELECT CAST(a.id AS CHAR) AS id, a.actor_id AS actorId, u.full_name AS actorName,
   COALESCE(p.avatar_gender, 'male') AS actorAvatarGender, a.action, a.entity_type AS entityType, a.entity_id AS entityId, a.created_at AS createdAt,
   COALESCE(a.module_code, CASE
@@ -59,7 +60,7 @@ export async function readSystemAudit(
   );
   const total = Number(counts[0].total);
   if (exportAll && total > 10000) throw new HttpError(422, 'EXPORT_TOO_LARGE');
-  const size = exportAll ? 10000 : 50;
+  const size = exportAll ? 10000 : (query.pageSize ?? 50);
   const [events] = await pool.execute<(RowDataPacket & SystemAuditEvent)[]>(
     `SELECT * FROM (${eventProjection}) e ${where} ORDER BY CAST(e.id AS UNSIGNED) DESC LIMIT ? OFFSET ?`,
     [...parameters, size, exportAll ? 0 : (query.page - 1) * size],

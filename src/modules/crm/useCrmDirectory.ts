@@ -11,6 +11,7 @@ export function useCrmDirectory(kind: CrmKind, overdue = false, type = '') {
     agent: '',
     archived: 'false',
     page: '1',
+    pageSize: '50',
   });
   const query = new URLSearchParams({ ...filters, overdue: String(overdue) }).toString();
   const resource = useApiResource<CrmDirectory>(`/crm/${kind}?${query}`);

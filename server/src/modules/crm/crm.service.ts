@@ -7,6 +7,7 @@ import type {
   CrmRecord,
   LeadSource,
 } from '../../../../shared/crm/crm.contracts.js';
+import { generateReferenceCode } from '../../../../shared/reference/reference-codes.js';
 import { writeAuditEvent } from '../audit/audit.repository.js';
 import { pool, transaction } from '../../database/pool.js';
 import { HttpError } from '../../http/errors.js';
@@ -68,10 +69,14 @@ function selectColumns(kind: CrmKind) {
   const fields = Object.entries(modules[kind].columns).map(
     ([alias, column]) => `r.${column} AS ${alias}`,
   );
-  return `CAST(r.id AS CHAR) AS id, ${fields.join(', ')}, r.version, r.created_at AS createdAt, r.updated_at AS updatedAt, r.archived_at AS archivedAt${kind === 'leads' ? ', CAST(r.converted_customer_id AS CHAR) AS convertedCustomerId' : ''}${kind !== 'suppliers' ? ', u.full_name AS assignedName' : ''}`;
+  return `CAST(r.id AS CHAR) AS id, r.reference_code AS referenceCode, ${fields.join(', ')}, r.version, r.created_at AS createdAt, r.updated_at AS updatedAt, r.archived_at AS archivedAt${kind === 'leads' ? ', CAST(r.converted_customer_id AS CHAR) AS convertedCustomerId, c_converted.reference_code AS convertedCustomerReference' : ''}${kind !== 'suppliers' ? ', u.full_name AS assignedName' : ''}`;
 }
 function joinAssignee(kind: CrmKind) {
-  return kind !== 'suppliers' ? 'LEFT JOIN users u ON u.id = r.assigned_user_id' : '';
+  const joins: string[] = [];
+  if (kind !== 'suppliers') joins.push('LEFT JOIN users u ON u.id = r.assigned_user_id');
+  if (kind === 'leads')
+    joins.push('LEFT JOIN customers c_converted ON c_converted.id = r.converted_customer_id');
+  return joins.join(' ');
 }
 export async function readRecord(kind: CrmKind, id: string) {
   const [rows] = await pool.execute<(RowDataPacket & CrmRecord)[]>(
@@ -90,11 +95,26 @@ export async function listRecords(
   const conditions = [`r.archived_at IS ${query.archived === 'true' ? 'NOT ' : ''}NULL`];
   const values: (string | number)[] = [];
   if (query.search) {
+    const isSup = kind === 'suppliers';
     conditions.push(
-      "(r.full_name LIKE ? ESCAPE '!' OR r.email LIKE ? ESCAPE '!' OR r.phone LIKE ? ESCAPE '!')",
+      `(r.full_name LIKE ? ESCAPE '!' OR r.email LIKE ? ESCAPE '!' OR r.phone LIKE ? ESCAPE '!' OR r.company LIKE ? ESCAPE '!' OR r.reference_code LIKE ? ESCAPE '!' OR CAST(r.id AS CHAR) LIKE ? ESCAPE '!' OR CONCAT('LD-', r.id) LIKE ? ESCAPE '!' OR CONCAT('CUST-', r.id) LIKE ? ESCAPE '!' OR CONCAT('SUP-', r.id) LIKE ? ESCAPE '!' OR CONCAT('TN-LD-', r.id) LIKE ? ESCAPE '!' OR CONCAT('TN-CU-', r.id) LIKE ? ESCAPE '!' OR CONCAT('TN-SUP-', r.id) LIKE ? ESCAPE '!'${isSup ? " OR r.contact_name LIKE ? ESCAPE '!'" : ''})`,
     );
     const pattern = `%${query.search.replace(/[!%_]/g, '!$&')}%`;
-    values.push(pattern, pattern, pattern);
+    values.push(
+      pattern,
+      pattern,
+      pattern,
+      pattern,
+      pattern,
+      pattern,
+      pattern,
+      pattern,
+      pattern,
+      pattern,
+      pattern,
+      pattern,
+    );
+    if (isSup) values.push(pattern);
   }
   if (query.status) {
     conditions.push('r.status = ?');
@@ -121,9 +141,14 @@ export async function listRecords(
     `SELECT COUNT(*) AS total FROM ${modules[kind].table} r WHERE ${where}`,
     values,
   );
+  const total = Number(counts[0].total);
+  const exportAll = query.exportAll === 'true';
+  if (exportAll && total > 10000) throw new HttpError(422, 'EXPORT_TOO_LARGE');
+  const pageSize = exportAll ? 10000 : (query.pageSize ?? 50);
+  const offset = exportAll ? 0 : (query.page - 1) * pageSize;
   const [records] = await pool.execute<RowDataPacket[]>(
-    `SELECT ${selectColumns(kind)} FROM ${modules[kind].table} r ${joinAssignee(kind)} WHERE ${where} ORDER BY r.id DESC LIMIT 50 OFFSET ?`,
-    [...values, (query.page - 1) * 50],
+    `SELECT ${selectColumns(kind)} FROM ${modules[kind].table} r ${joinAssignee(kind)} WHERE ${where} ORDER BY r.id DESC LIMIT ? OFFSET ?`,
+    [...values, pageSize, offset],
   );
   if (kind === 'customers' && records.length) {
     const scope = actor.roles.includes('admin') ? [] : [actor.id];
@@ -137,12 +162,29 @@ export async function listRecords(
     const countsByCustomer = new Map(bookings.map((row) => [row.customerId, Number(row.total)]));
     for (const record of records) record.bookingCount = countsByCustomer.get(record.id) ?? 0;
   }
+  if (kind === 'suppliers' && records.length) {
+    const ids = records.map((record) => String(record.id));
+    const [balanceRows] = await pool.execute<RowDataPacket[]>(
+      `SELECT CAST(supplier_id AS CHAR) AS supplierId, currency, current_balance AS currentBalance
+      FROM supplier_balance_accounts WHERE supplier_id IN (${ids.map(() => '?').join(',')})`,
+      ids,
+    );
+    const balancesBySupplier = new Map<string, { currency: string; available: string }[]>();
+    for (const row of balanceRows) {
+      const list = balancesBySupplier.get(row.supplierId) ?? [];
+      list.push({ currency: row.currency, available: String(row.currentBalance) });
+      balancesBySupplier.set(row.supplierId, list);
+    }
+    for (const record of records) {
+      record.balances = balancesBySupplier.get(record.id) ?? [];
+    }
+  }
   const metricSql =
     kind === 'leads'
       ? "COUNT(*) AS total, COALESCE(SUM(created_at >= UTC_DATE()),0) AS newToday, COALESCE(SUM(status = 'Qualified'),0) AS qualified, COALESCE(SUM(converted_customer_id IS NOT NULL),0) AS converted"
       : kind === 'customers'
         ? "COUNT(*) AS total, COALESCE(SUM(status IN ('Active', 'VIP', 'Recurring')),0) AS active, COALESCE(SUM(status = 'VIP'),0) AS vip"
-        : "COUNT(*) AS total, COALESCE(SUM(status = 'Active'),0) AS active, COUNT(DISTINCT category) AS categories";
+        : "COUNT(*) AS total, COALESCE(SUM(status = 'Active'),0) AS active, COUNT(DISTINCT category) AS categories, (SELECT COUNT(DISTINCT supplier_id) FROM supplier_balance_accounts WHERE current_balance < 0) AS criticalOverdue";
   const [metricRows] = await pool.query<RowDataPacket[]>(
     `SELECT ${metricSql} FROM ${modules[kind].table} WHERE archived_at IS NULL`,
   );
@@ -150,7 +192,7 @@ export async function listRecords(
     records: records as CrmDirectory['records'],
     total: Number(counts[0].total),
     page: query.page,
-    pageSize: 50,
+    pageSize,
     metrics: Object.fromEntries(
       Object.entries(metricRows[0]).map(([key, value]) => [key, Number(value)]),
     ),
@@ -203,12 +245,21 @@ export async function saveRecord(
       let previousAssignee: string | null = null;
       if (id) {
         const [rows] = await connection.execute<RowDataPacket[]>(
-          `SELECT version,archived_at${kind !== 'suppliers' ? ', assigned_user_id' : ''} FROM ${modules[kind].table} WHERE id = ? FOR UPDATE`,
+          `SELECT version,archived_at${kind === 'customers' ? ', type' : ''}${kind !== 'suppliers' ? ', assigned_user_id' : ''} FROM ${modules[kind].table} WHERE id = ? FOR UPDATE`,
           [id],
         );
         if (!rows[0]) throw new HttpError(404, 'NOT_FOUND');
         if (Number(rows[0].version) !== version) throw new HttpError(409, 'VERSION_CONFLICT');
         if (rows[0].archived_at) throw new HttpError(409, 'RECORD_ARCHIVED');
+        if (
+          kind === 'customers' &&
+          rows[0].type === 'Corporate' &&
+          'type' in input &&
+          input.type &&
+          input.type !== 'Corporate'
+        ) {
+          throw new HttpError(400, 'CANNOT_DOWNGRADE_CORPORATE_ACCOUNT');
+        }
         previousAssignee = rows[0].assigned_user_id ?? null;
       }
       await assertAssignee(connection, input);
@@ -220,9 +271,11 @@ export async function saveRecord(
           [...values, id],
         );
       } else {
+        const refType = kind === 'leads' ? 'LD' : kind === 'customers' ? 'CU' : 'SUP';
+        const referenceCode = generateReferenceCode(refType);
         const [result] = await connection.execute<ResultSetHeader>(
-          `INSERT INTO ${modules[kind].table} (${entries.map(([, column]) => column).join(', ')}, created_by) VALUES (${entries.map(() => '?').join(', ')}, ?)`,
-          [...values, actor],
+          `INSERT INTO ${modules[kind].table} (${entries.map(([, column]) => column).join(', ')}, reference_code, created_by) VALUES (${entries.map(() => '?').join(', ')}, ?, ?)`,
+          [...values, referenceCode, actor],
         );
         id = String(result.insertId);
       }
@@ -277,10 +330,11 @@ export async function createInboxLead(
   input: { fullName: string; phone: string | null; source: LeadSource },
   actorId: string | null,
 ) {
+  const referenceCode = generateReferenceCode('LD');
   const [result] = await connection.execute<ResultSetHeader>(
-    `INSERT INTO leads (full_name,phone,source,type,priority,status,created_by)
-     VALUES (?,?,?,'B2C','Medium','New',?)`,
-    [input.fullName, input.phone, input.source, actorId],
+    `INSERT INTO leads (full_name,phone,source,type,priority,status,reference_code,created_by)
+     VALUES (?,?,?,'B2C','Medium','New',?,?)`,
+    [input.fullName, input.phone, input.source, referenceCode, actorId],
   );
   const id = String(result.insertId);
   await writeAuditEvent(connection, {
@@ -311,9 +365,10 @@ export async function convertLead(id: string, version: number, actor: string, cu
         );
         if (!customers[0]) throw new HttpError(404, 'NOT_FOUND');
       } else {
+        const referenceCode = generateReferenceCode('CU');
         const [result] = await connection.execute<ResultSetHeader>(
-          `INSERT INTO customers (full_name,email,phone,company,type,status,assigned_user_id,notes,created_by)
-        VALUES (?, ?, ?, ?, ?, 'Active', ?, ?, ?)`,
+          `INSERT INTO customers (full_name,email,phone,company,type,status,assigned_user_id,notes,created_by,reference_code)
+        VALUES (?, ?, ?, ?, ?, 'Active', ?, ?, ?, ?)`,
           [
             lead.full_name,
             lead.email,
@@ -323,6 +378,7 @@ export async function convertLead(id: string, version: number, actor: string, cu
             lead.assigned_user_id,
             lead.notes,
             actor,
+            referenceCode,
           ],
         );
         customerId = String(result.insertId);

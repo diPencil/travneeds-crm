@@ -1,6 +1,8 @@
 import { Router, raw } from 'express';
 import { z } from 'zod';
+import type { RowDataPacket } from 'mysql2/promise';
 import { transaction } from '../../database/pool.js';
+import { HttpError } from '../../http/errors.js';
 import { writeAuditEvent } from '../audit/audit.repository.js';
 import { brandAssetLimit, readBrandAsset, uploadBrandAsset } from './brand-assets.service.js';
 import type { AuthSession } from '../../../../shared/auth/auth.contracts.js';
@@ -94,6 +96,43 @@ settingsRouter.post(
     response.json(await readSettingsPage());
   },
 );
+settingsRouter.delete(
+  '/currency-list/:code',
+  requireSession,
+  requireAdmin,
+  requireCsrf,
+  async (request, response) => {
+    const code = z
+      .string()
+      .refine((value) => Intl.supportedValuesOf('currency').includes(value))
+      .parse(request.params.code);
+    await transaction(async (connection) => {
+      const [settingsRows] = await connection.execute<RowDataPacket[]>(
+        'SELECT base_currency FROM project_settings WHERE id=1',
+      );
+      if (settingsRows[0]?.base_currency === code) {
+        throw new HttpError(400, 'CANNOT_REMOVE_BASE_CURRENCY');
+      }
+      const [result] = await connection.execute('DELETE FROM project_currencies WHERE code=?', [
+        code,
+      ]);
+      await connection.execute(
+        'DELETE FROM currency_rates WHERE quote_currency=? OR base_currency=?',
+        [code, code],
+      );
+      if ('affectedRows' in result && result.affectedRows) {
+        await writeAuditEvent(connection, {
+          actorId: response.locals.session.user.id,
+          action: 'settings.currency_removed',
+          module: 'settings',
+          entityType: 'currency',
+          entityId: code,
+        });
+      }
+    });
+    response.json(await readSettingsPage());
+  },
+);
 settingsRouter.post(
   '/currencies',
   requireSession,
@@ -114,8 +153,9 @@ settingsRouter.post(
 );
 
 settingsRouter.get('/branding', async (_request, response) => {
-  const { projectName, primaryColor, logoUrl, faviconUrl } = await readSettings();
-  response.json({ projectName, primaryColor, logoUrl, faviconUrl });
+  const { projectName, primaryColor, logoUrl, faviconUrl, defaultLanguage, defaultTheme } =
+    await readSettings();
+  response.json({ projectName, primaryColor, logoUrl, faviconUrl, defaultLanguage, defaultTheme });
 });
 settingsRouter.get('/', requireSession, requireAdmin, async (_request, response) => {
   response.json(await readSettingsPage());

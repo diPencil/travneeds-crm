@@ -92,7 +92,7 @@ function InvoiceEditor({
   defaults?: FinanceBookingDetail['invoiceDefaults'];
   customer?: CrmRecord;
 }) {
-  const { copy, intlLocale, isRTL } = useInvoiceCopy();
+  const { copy, intlLocale } = useInvoiceCopy();
   const toast = useToastContext();
   const { csrfToken } = useAuth();
   const { branding } = useBranding();
@@ -110,7 +110,8 @@ function InvoiceEditor({
     customerAddress: existing?.customerAddress || '',
     issuerAddress: existing?.issuerAddress || '',
     issuerContact: existing?.issuerContact || '',
-    currency: existing?.currency || booking?.currency || options.baseCurrency,
+    currency:
+      existing?.currency || booking?.currency || options.defaultCurrency || options.baseCurrency,
     documentDate: existing?.documentDate || new Date().toISOString().slice(0, 10),
     dueOn: existing?.dueOn || booking?.dueOn || '',
     reference: existing?.reference || '',
@@ -202,7 +203,7 @@ function InvoiceEditor({
           body: existing ? { ...form, version: existing.version } : { ...form, requestKey },
         },
       );
-      toast.success(isRTL ? 'تم حفظ مسودة الفاتورة.' : 'Invoice draft saved.');
+      toast.saved();
       navigate(`/finance/invoices/${result.invoice.id}`);
     } catch (failure) {
       setError(

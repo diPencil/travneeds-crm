@@ -38,7 +38,7 @@ Mutating requests require the configured `Origin`. Authenticated mutations also 
 | POST | /api/notifications/:id/read | Session, Origin, CSRF | Marks an owned notification read |
 | DELETE | /api/notifications/:id | Session, Origin, CSRF | Soft-deletes an owned notification |
 
-Profile writes require fullName, email, phone, avatarGender (male/female) and version. Unknown fields, including role and userId, are rejected. PROFILE_CONFLICT reports a stale profile version. EMAIL_IN_USE reports a duplicate email. Role and department are displayed independently from editable profile fields.
+Profile writes require fullName, email, phone, avatarGender (male/female) and version, with optional avatarUrl for custom profile photo uploads. Unknown fields, including role and userId, are rejected. PROFILE_CONFLICT reports a stale profile version. EMAIL_IN_USE reports a duplicate email. Role and department are displayed independently from editable profile fields.
 
 Personal audit responses now include entityType and entityId. The activity filter searches only the current user's returned events. The public landing route has been removed.
 
@@ -51,3 +51,33 @@ See [Finance API](finance-api.md) for the administrator-only booking, invoice an
 ## Travel and communications
 
 See [travel and communications](travel-communications.md) for API routes, provider setup, delivery semantics and data boundaries.
+
+- `POST /api/bookings/catalogue` (Session, Origin, CSRF): Creates a direct booking from a service catalogue entry (`booking_source = 'catalogue'`), saving an immutable `catalogue_snapshot`, a `finance_booking_accounts` projection (with nullable `supplier_cost_total` when cost is unknown), and an audit event in one transaction. Administrators can pass `confirmImmediately: true` to create the booking directly as `confirmed` (`is_reporting = TRUE`).
+
+## Corporate Client Portal API
+
+Corporate clients access a dedicated, security-isolated workspace under `/portal`.
+
+| Method | Route | Authorization | Behavior |
+| --- | --- | --- | --- |
+| POST | /api/portal/login | Configured Origin, rate limit | Authenticates corporate customer using email and portal password, creates a secure `portal_session` cookie |
+| GET | /api/portal/session | Portal Session or Admin Preview | Returns current portal session and CSRF token |
+| POST | /api/portal/logout | Portal Session, Origin, CSRF | Terminates the active portal session |
+| GET | /api/portal/overview | Portal Session or Admin Preview | Returns KPI counts (quotations, invoices, bookings, documents) and company summary |
+| GET | /api/portal/company | Portal Session or Admin Preview | Returns full company details for the logged-in corporate customer |
+| GET | /api/portal/quotations | Portal Session or Admin Preview | Lists corporate quotations owned strictly by the customer |
+| GET | /api/portal/quotations/:id | Portal Session or Admin Preview | Returns single quotation details |
+| GET | /api/portal/invoices | Portal Session or Admin Preview | Lists itemized invoices issued to the customer |
+| GET | /api/portal/invoices/:id | Portal Session or Admin Preview | Returns full itemized invoice details |
+| GET | /api/portal/bookings | Portal Session or Admin Preview | Lists confirmed travel bookings and packages |
+| GET | /api/portal/documents | Portal Session or Admin Preview | Lists travel documents and contracts |
+| POST | /api/portal/password | Portal Session, Origin, CSRF | Changes customer portal password |
+| GET | /api/portal/permissions/matrix | Admin | Returns module definitions and matrix of corporate customers with per-module permissions |
+| GET | /api/portal/permissions/customer/:id | Admin | Returns effective module permissions map for a single customer |
+| PATCH | /api/portal/permissions/customer/:id | Admin, Origin, CSRF | Updates customer portal module overrides in database with audit event |
+| POST | /api/portal/permissions/customer/:id/reset | Admin, Origin, CSRF | Clears custom overrides for a customer, resetting to global defaults |
+| GET | /api/crm/customers/:id/portal | Admin | Reads portal enablement status and login email for customer file card |
+| POST | /api/crm/customers/:id/portal/enable | Admin, Origin, CSRF | Provisions portal access, generates random temporary password, creates portal user row |
+| POST | /api/crm/customers/:id/portal/disable | Admin, Origin, CSRF | Disables portal access and revokes all active customer portal sessions immediately |
+| POST | /api/crm/customers/:id/portal/reset-password | Admin, Origin, CSRF | Resets portal password to newly generated secure string and revokes prior sessions |
+

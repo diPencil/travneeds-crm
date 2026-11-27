@@ -193,6 +193,73 @@ export async function linkInboxCustomer(
   });
 }
 
+export async function sendCustomerDirectMessage(
+  actor: AuthUser,
+  customerId: string,
+  body: string,
+  requestKey: string,
+) {
+  return await transaction(async (connection) => {
+    const [[customer]] = await connection.execute<RowDataPacket[]>(
+      'SELECT id, full_name AS fullName FROM customers WHERE id=? AND archived_at IS NULL FOR UPDATE',
+      [customerId],
+    );
+    if (!customer) throw new HttpError(404, 'NOT_FOUND');
+
+    const [threads] = await connection.execute<RowDataPacket[]>(
+      `SELECT t.id, t.status FROM inbox_threads t
+       JOIN inbox_customer_links link ON link.thread_id=t.id
+       WHERE link.customer_id=?
+       ORDER BY t.last_message_at DESC LIMIT 1
+       FOR UPDATE`,
+      [customerId],
+    );
+
+    let threadId: string;
+    if (threads[0]) {
+      threadId = threads[0].id;
+      if (threads[0].status === 'closed') {
+        await connection.execute("UPDATE inbox_threads SET status='open' WHERE id=?", [threadId]);
+      }
+    } else {
+      threadId = randomUUID();
+      await connection.execute(
+        "INSERT INTO inbox_threads (id,channel,account_key,contact_key,contact_name,status,owner_id,last_message_at) VALUES (?,'web','customer',?,?,'open',?,UTC_TIMESTAMP(6))",
+        [threadId, `cust-${customerId}`, customer.fullName || 'Customer', actor.id],
+      );
+      await connection.execute(
+        'INSERT INTO inbox_customer_links (thread_id,customer_id) VALUES (?,?)',
+        [threadId, customerId],
+      );
+    }
+
+    const existing = await existingRequest(connection, requestKey, threadId, body, actor.id);
+    if (existing) {
+      return { threadId, messageId: String(existing.id), delivery: String(existing.delivery) };
+    }
+
+    const [message] = await connection.execute<ResultSetHeader>(
+      "INSERT INTO inbox_messages (thread_id,actor_id,direction,body,delivery,client_key) VALUES (?,?,'outgoing',?,'sent',?)",
+      [threadId, actor.id, body, requestKey],
+    );
+
+    await connection.execute(
+      'UPDATE inbox_threads SET last_message_at=UTC_TIMESTAMP(6) WHERE id=?',
+      [threadId],
+    );
+
+    await writeAuditEvent(connection, {
+      actorId: actor.id,
+      action: 'inbox.reply_created',
+      entityType: 'conversation',
+      entityId: threadId,
+      module: 'inbox',
+    });
+
+    return { threadId, messageId: String(message.insertId), delivery: 'sent' };
+  });
+}
+
 const sourcesByChannel = {
   messenger: 'Facebook Messenger',
   instagram: 'Instagram',

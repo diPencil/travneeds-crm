@@ -1,5 +1,6 @@
-import type { ReactNode } from 'react';
-import { Link } from 'react-router-dom';
+import { useState, type ReactNode } from 'react';
+import { Link, useSearchParams } from 'react-router-dom';
+import { Search, X } from 'lucide-react';
 import type {
   CustomerFilePage,
   CustomerFileSection,
@@ -7,6 +8,8 @@ import type {
 import { formatFinanceMoney } from '../../../shared/finance/money';
 import { DataState } from '../../components/ui/DataState';
 import { StatusBadge, type BadgeVariant } from '../../components/ui/StatusBadge';
+import { Pagination } from '../../components/ui/Pagination';
+import { TableIndexHeader, TableIndexCell } from '../../components/ui/TableHeaderCell';
 import { useApiResource } from '../../lib/http/useApiResource';
 import { getIntlLocale } from '../../localization/config';
 import { formatDate, formatDateTime, formatNumber } from '../../utils/format';
@@ -64,8 +67,6 @@ const tones: Record<string, BadgeVariant> = {
 
 const rowLink =
   'rounded font-semibold text-blue-700 hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-blue-500 dark:text-blue-300';
-const pageLink =
-  'rounded-xl border border-slate-200 px-4 py-2 text-sm font-semibold hover:bg-slate-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-blue-500 dark:border-slate-700 dark:hover:bg-slate-800';
 
 interface TableRow {
   key: string;
@@ -134,7 +135,9 @@ function historyTable(data: CustomerFilePage, copy: Copy) {
         rows: rows(data.rows, (row) => [
           <div>
             <bdi>{row.name}</bdi>
-            <div className="text-xs">{reference(`/leads/${row.id}`, `LD-${row.id}`)}</div>
+            <div className="text-xs">
+              {reference(`/leads/${row.id}`, row.referenceCode || `TN-LD-${row.id}`)}
+            </div>
           </div>,
           crmLabel(row.source, isRTL),
           <div className="flex flex-wrap gap-1">
@@ -297,35 +300,103 @@ function historyTable(data: CustomerFilePage, copy: Copy) {
   }
 }
 
+function extractText(node: ReactNode): string {
+  if (typeof node === 'string' || typeof node === 'number') return String(node);
+  if (!node) return '';
+  if (Array.isArray(node)) return node.map(extractText).join(' ');
+  if (typeof node === 'object' && 'props' in node && node.props) {
+    return extractText((node.props as { children?: ReactNode }).children);
+  }
+  return '';
+}
+
 export function CustomerFileHistory({
   customerId,
   section,
-  page,
+  page: propPage,
   title,
 }: {
   customerId: string;
   section: CustomerFileSection;
-  page: number;
+  page?: number;
   title: string;
 }) {
   const copy = useQuotationText();
-  const { text, locale } = copy;
+  const { isRTL } = copy;
+  const [searchParams, setSearchParams] = useSearchParams();
+  const [searchQuery, setSearchQuery] = useState('');
+
+  const urlPage = Number(searchParams.get('page'));
+  const page = Number.isInteger(urlPage) && urlPage >= 1 ? urlPage : (propPage ?? 1);
+  const urlPageSize = Number(searchParams.get('pageSize'));
+  const pageSize = [10, 20, 30, 40, 50].includes(urlPageSize) ? urlPageSize : 10;
+
   const resource = useApiResource<CustomerFilePage>(
-    `/crm/customers/${customerId}/file/${section}?page=${page}`,
+    `/crm/customers/${customerId}/file/${section}?page=${page}&pageSize=${pageSize}`,
   );
   const data = resource.error ? null : resource.data;
   const table = data?.rows.length ? historyTable(data, copy) : null;
-  const path = `/customers/${customerId}?section=${section}&page=`;
+
+  const handlePage = (nextPage: number) => {
+    const next = new URLSearchParams(searchParams);
+    next.set('page', String(nextPage));
+    setSearchParams(next, { replace: true });
+  };
+
+  const handlePageSize = (nextSize: number) => {
+    const next = new URLSearchParams(searchParams);
+    next.set('pageSize', String(nextSize));
+    next.set('page', '1');
+    setSearchParams(next, { replace: true });
+  };
+
+  const rows = table?.rows ?? [];
+  const query = searchQuery.trim().toLowerCase();
+  const displayedRows = query
+    ? rows.filter((row) =>
+        row.cells.some((cell) => extractText(cell).toLowerCase().includes(query)),
+      )
+    : rows;
+  const totalCount = query ? displayedRows.length : (data?.total ?? 0);
+
   return (
-    <section aria-labelledby="customer-file-section">
-      <h2 id="customer-file-section" className="mb-4 text-lg font-bold">
-        {title}
-      </h2>
-      {table && (
-        <div className="overflow-x-auto rounded-xl border border-slate-100 dark:border-slate-800">
+    <section aria-labelledby="customer-file-section" className="space-y-4">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <h2 id="customer-file-section" className="text-lg font-bold text-slate-900 dark:text-white">
+          {title}
+        </h2>
+        {Boolean(data?.rows.length || searchQuery) && (
+          <div className="relative w-full sm:w-64">
+            <Search
+              size={15}
+              className="absolute start-3 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none"
+            />
+            <input
+              type="text"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder={isRTL ? 'بحث في السجلات...' : 'Search records...'}
+              className="w-full ps-9 pe-8 py-1.5 text-xs rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500/25 focus:border-blue-500 transition-all shadow-2xs"
+            />
+            {searchQuery && (
+              <button
+                type="button"
+                onClick={() => setSearchQuery('')}
+                className="absolute end-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 cursor-pointer"
+              >
+                <X size={13} />
+              </button>
+            )}
+          </div>
+        )}
+      </div>
+
+      {table && displayedRows.length > 0 && (
+        <div className="overflow-x-auto rounded-2xl border border-slate-200/80 dark:border-slate-800 shadow-2xs">
           <table aria-labelledby="customer-file-section" className="table-premium w-full">
             <thead>
               <tr>
+                <TableIndexHeader />
                 {table.headers.map((heading) => (
                   <th key={heading} scope="col">
                     {heading}
@@ -334,10 +405,11 @@ export function CustomerFileHistory({
               </tr>
             </thead>
             <tbody>
-              {table.rows.map((row) => (
+              {displayedRows.map((row, index) => (
                 <tr key={row.key}>
-                  {row.cells.map((cell, index) => (
-                    <td key={table.headers[index]}>{cell}</td>
+                  <TableIndexCell index={index} page={page} pageSize={pageSize} />
+                  {row.cells.map((cell, cIdx) => (
+                    <td key={table.headers[cIdx]}>{cell}</td>
                   ))}
                 </tr>
               ))}
@@ -345,26 +417,28 @@ export function CustomerFileHistory({
           </table>
         </div>
       )}
+
+      {searchQuery && displayedRows.length === 0 && table && (
+        <div className="p-8 text-center text-sm text-slate-500 bg-slate-50/50 dark:bg-slate-800/20 rounded-2xl border border-dashed border-slate-200 dark:border-slate-700">
+          {isRTL ? 'لا توجد نتائج مطابقة للبحث' : 'No matching records found'}
+        </div>
+      )}
+
       <DataState {...resource} empty={data?.rows.length === 0} retry={resource.reload} />
-      {data && (data.page > 1 || data.hasMore) && (
-        <nav
-          aria-label={text('History pages', 'صفحات السجل')}
-          className="mt-4 flex flex-wrap items-center gap-3"
-        >
-          {data.page > 1 && (
-            <Link className={pageLink} to={path + (data.page - 1)}>
-              {text('Previous', 'السابق')}
-            </Link>
-          )}
-          <span className="text-sm text-slate-500">
-            {text('Page', 'الصفحة')} {formatNumber(data.page, { locale })}
-          </span>
-          {data.hasMore && data.page < 10000 && (
-            <Link className={pageLink} to={path + (data.page + 1)}>
-              {text('Next', 'التالي')}
-            </Link>
-          )}
-        </nav>
+
+      {data && totalCount > 0 && (
+        <div className="pt-2">
+          <Pagination
+            page={page}
+            pageSize={pageSize}
+            total={totalCount}
+            onPage={handlePage}
+            onPageSize={handlePageSize}
+            pageSizeOptions={[10, 20, 30, 50]}
+            showPageSize={true}
+            cardFooter={true}
+          />
+        </div>
       )}
     </section>
   );

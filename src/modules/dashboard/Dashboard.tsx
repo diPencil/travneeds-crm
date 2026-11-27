@@ -21,6 +21,8 @@ import { useAuth } from '../auth/useAuth';
 import { formatDateTime, formatNumber, formatPercent } from '../../utils/format';
 import { crmLabel } from '../crm/crm.labels';
 import { DashboardCharts } from './DashboardCharts';
+import { ChannelIcon } from '../../components/ui/ChannelIcon';
+import { ContactAvatar } from '../../components/ui/UserAvatar';
 
 const dashboardCard = 'rounded-3xl border-0 shadow-sm';
 
@@ -53,7 +55,7 @@ export function Dashboard() {
     : '—';
 
   return (
-    <div className="mx-auto w-full max-w-[1400px] space-y-6 pb-8">
+    <div className="w-full space-y-6 pb-8">
       <header className="flex flex-wrap items-center justify-between gap-5 rounded-3xl bg-blue-600 p-5 text-white shadow-lg shadow-blue-500/20 sm:p-8">
         <div className="min-w-0">
           <h1 className="text-2xl font-bold tracking-tight sm:text-3xl">{t('dashboard.title')}</h1>
@@ -195,12 +197,11 @@ export function Dashboard() {
                         to={`/inbox?thread=${encodeURIComponent(item.threadId)}`}
                         className="flex items-center gap-3 rounded-xl px-2 py-3 hover:bg-slate-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-blue-500 dark:hover:bg-slate-800"
                       >
-                        <span
-                          className="grid size-10 shrink-0 place-items-center rounded-full bg-slate-50 text-slate-500 dark:bg-slate-800 dark:text-slate-300"
-                          aria-hidden="true"
-                        >
-                          <MessagesSquare size={18} />
-                        </span>
+                        <ContactAvatar
+                          name={item.contactName}
+                          avatarUrl={item.customerAvatar}
+                          className="size-10 rounded-2xl"
+                        />
                         <div className="min-w-0">
                           <p className="break-words text-sm font-semibold">
                             <bdi>{item.contactName}</bdi>
@@ -213,8 +214,13 @@ export function Dashboard() {
                           <p className="line-clamp-2 break-words text-sm" dir="auto">
                             {item.preview}
                           </p>
-                          <p className="text-xs text-slate-500 dark:text-slate-400">
-                            {t(`inbox.channels.${item.channel}`)} ·{' '}
+                          <p className="text-xs text-slate-500 dark:text-slate-400 flex items-center gap-1.5 mt-0.5">
+                            <ChannelIcon
+                              channel={item.channel}
+                              className="size-3.5 inline-block shrink-0"
+                              colored
+                            />
+                            <span>{t(`inbox.channels.${item.channel}`)}</span> ·{' '}
                             <bdi>{formatDateTime(item.createdAt, { locale })}</bdi>
                           </p>
                         </div>

@@ -10,6 +10,7 @@ export interface AuthUser {
   department: string | null;
   profileVersion: number;
   avatarGender: 'male' | 'female';
+  avatarUrl?: string | null;
 }
 
 export interface AuthSession {

@@ -6,8 +6,10 @@ import { useApiResource } from '../../lib/http/useApiResource';
 import { apiRequest } from '../../lib/http/api';
 import { useAuth } from '../auth/useAuth';
 import { useLocale } from '../../localization/useLocale';
+import { useToastContext } from '../../hooks/useToastContext';
 import { PageHeader } from '../../components/ui/PageHeader';
 import { Button } from '../../components/ui/Button';
+import { ConfirmationModal } from '../../components/ui/ConfirmationModal';
 import { Input } from '../../components/ui/Input';
 import { Select } from '../../components/ui/Select';
 import { DataState } from '../../components/ui/DataState';
@@ -16,12 +18,14 @@ export function ConvertLeadPage() {
   const { id } = useParams();
   const { isRTL } = useLocale();
   const { csrfToken } = useAuth();
+  const toast = useToastContext();
   const navigate = useNavigate();
   const record = useApiResource<CrmRecord>(`/crm/leads/${encodeURIComponent(id || '')}`);
   const [search, setSearch] = useState('');
   const [customerId, setCustomerId] = useState('');
   const [error, setError] = useState('');
   const [saving, setSaving] = useState(false);
+  const [confirmOpen, setConfirmOpen] = useState(false);
   const customers = useApiResource<CrmDirectory>(
     `/crm/customers?search=${encodeURIComponent(search)}`,
   );
@@ -35,6 +39,7 @@ export function ConvertLeadPage() {
         body: { version: record.data.version, ...(customerId ? { customerId } : {}) },
         csrfToken,
       });
+      toast.saved();
       navigate(`/customers/${result.customerId}`);
     } catch {
       setError(
@@ -48,10 +53,10 @@ export function ConvertLeadPage() {
   }
   return (
     <div className="page-container">
-      <PageHeader title={isRTL ? 'تحويل لعميل' : 'Convert Lead to Customer'} />
+      <PageHeader back="/leads" title={isRTL ? 'تحويل لعميل' : 'Convert Lead to Customer'} />
       <DataState {...record} retry={record.reload} />
       {record.data && !record.error && (
-        <div className="bg-white dark:bg-gray-900 rounded-3xl p-6 sm:p-10 shadow-sm max-w-3xl mx-auto border border-gray-100 dark:border-gray-800">
+        <div className="bg-white dark:bg-gray-900 rounded-3xl p-6 sm:p-10 shadow-sm w-full border border-gray-100 dark:border-gray-800">
           <div className="flex items-center justify-center gap-8 mb-10 mt-4">
             <div className="w-20 h-20 bg-blue-100 dark:bg-blue-900/30 rounded-2xl flex items-center justify-center border-2 border-blue-500">
               <span className="font-bold text-3xl text-blue-600">L</span>
@@ -106,13 +111,28 @@ export function ConvertLeadPage() {
                 <Button variant="outline" onClick={() => navigate('/leads')}>
                   {isRTL ? 'إلغاء' : 'Cancel'}
                 </Button>
-                <Button loading={saving} onClick={() => void convert()}>
+                <Button loading={saving} onClick={() => setConfirmOpen(true)}>
                   {isRTL ? 'تأكيد التحويل' : 'Confirm Conversion'}
                 </Button>
               </div>
             </div>
           )}
         </div>
+      )}
+      {confirmOpen && (
+        <ConfirmationModal
+          isOpen={confirmOpen}
+          title={isRTL ? 'تأكيد تحويل العميل المحتمل' : 'Confirm Lead Conversion'}
+          message={
+            isRTL
+              ? 'هل أنت متأكد من تحويل هذا العميل المحتمل إلى عميل فعلي في النظام؟'
+              : 'Are you sure you want to convert this lead into an active customer in the CRM?'
+          }
+          variant="success"
+          isLoading={saving}
+          onClose={() => setConfirmOpen(false)}
+          onConfirm={() => void convert()}
+        />
       )}
     </div>
   );

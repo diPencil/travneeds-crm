@@ -14,6 +14,13 @@ import { PageHeader } from '../../components/ui/PageHeader';
 import { Select } from '../../components/ui/Select';
 import { StatCard } from '../../components/ui/StatCard';
 import { StatusBadge } from '../../components/ui/StatusBadge';
+import { Pagination } from '../../components/ui/Pagination';
+import {
+  TableHeaderCell,
+  TableIndexHeader,
+  TableIndexCell,
+} from '../../components/ui/TableHeaderCell';
+import { useTableSort } from '../../hooks/useTableSort';
 import { useQuotationText } from '../quotations/quotation.labels';
 
 const names: Record<EmailStatus, [string, string]> = {
@@ -29,10 +36,13 @@ export function EmailsPage() {
   const [search, setSearch] = useState('');
   const [status, setStatus] = useState('');
   const [page, setPage] = useState(1);
-  const query = new URLSearchParams({ search, page: String(page) });
+  const [pageSize, setPageSize] = useState(50);
+  const query = new URLSearchParams({ search, page: String(page), pageSize: String(pageSize) });
   if (status) query.set('status', status);
   const resource = useApiResource<EmailDirectory>(`/emails?${query}`);
   const data = resource.error ? null : resource.data;
+  const deliveries = data?.deliveries ?? [];
+  const { sortKey, sortDirection, toggleSort, sortedItems } = useTableSort(deliveries, '', 'asc');
   return (
     <div className="space-y-6 pb-8">
       <PageHeader
@@ -91,20 +101,53 @@ export function EmailsPage() {
         <table className="table-premium">
           <thead>
             <tr>
-              {[
-                text('Subject', 'الموضوع'),
-                text('Recipient', 'المستلم'),
-                text('Quotation', 'الكوتيشن'),
-                text('Timestamp', 'التوقيت'),
-                text('Status', 'الحالة'),
-              ].map((item) => (
-                <th key={item}>{item}</th>
-              ))}
+              <TableIndexHeader />
+              <TableHeaderCell
+                sortable
+                active={sortKey === 'subject'}
+                direction={sortDirection}
+                onSort={() => toggleSort('subject')}
+              >
+                {text('Subject', 'الموضوع')}
+              </TableHeaderCell>
+              <TableHeaderCell
+                sortable
+                active={sortKey === 'recipient'}
+                direction={sortDirection}
+                onSort={() => toggleSort('recipient')}
+              >
+                {text('Recipient', 'المستلم')}
+              </TableHeaderCell>
+              <TableHeaderCell
+                sortable
+                active={sortKey === 'quotationReference'}
+                direction={sortDirection}
+                onSort={() => toggleSort('quotationReference')}
+              >
+                {text('Quotation', 'الكوتيشن')}
+              </TableHeaderCell>
+              <TableHeaderCell
+                sortable
+                active={sortKey === 'sentAt'}
+                direction={sortDirection}
+                onSort={() => toggleSort('sentAt')}
+              >
+                {text('Timestamp', 'التوقيت')}
+              </TableHeaderCell>
+              <TableHeaderCell
+                sortable
+                active={sortKey === 'status'}
+                direction={sortDirection}
+                onSort={() => toggleSort('status')}
+              >
+                {text('Status', 'الحالة')}
+              </TableHeaderCell>
             </tr>
           </thead>
           <tbody>
-            {data?.deliveries.map((item) => (
+            {sortedItems.map((item, index) => (
               <tr key={item.id}>
+                <TableIndexCell index={index} page={page} pageSize={data?.pageSize ?? 10} />
                 <td className="font-semibold" dir="auto">
                   {item.subject}
                 </td>
@@ -142,19 +185,17 @@ export function EmailsPage() {
         </table>
         <DataState {...resource} empty={!data?.deliveries.length} retry={resource.reload} />
       </div>
-      {data && data.total > data.pageSize && (
-        <div className="flex justify-end gap-3">
-          <Button variant="outline" disabled={page === 1} onClick={() => setPage(page - 1)}>
-            {text('Previous', 'السابق')}
-          </Button>
-          <Button
-            variant="outline"
-            disabled={page * data.pageSize >= data.total}
-            onClick={() => setPage(page + 1)}
-          >
-            {text('Next', 'التالي')}
-          </Button>
-        </div>
+      {data && (
+        <Pagination
+          page={page}
+          pageSize={data.pageSize}
+          total={data.total}
+          onPage={(next) => setPage(next)}
+          onPageSize={(size) => {
+            setPageSize(size);
+            setPage(1);
+          }}
+        />
       )}
     </div>
   );

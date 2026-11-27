@@ -15,6 +15,8 @@ import { LeadsPage } from './modules/leads/LeadsPage';
 import { CustomersPage } from './modules/customers/CustomersPage';
 import { CustomerFilePage } from './modules/customers/CustomerFilePage';
 import { SuppliersPage } from './modules/suppliers/SuppliersPage';
+import { SupplierFilePage } from './modules/suppliers/SupplierFilePage';
+import { SupplierStatementPage } from './modules/suppliers/SupplierStatementPage';
 import { CrmFormPage } from './modules/crm/CrmFormPage';
 import { ConvertLeadPage } from './modules/leads/ConvertLeadPage';
 import { ToastProvider } from './contexts/ToastProvider';
@@ -110,6 +112,47 @@ const InvoiceDetailsPage = lazy(() =>
   })),
 );
 
+const PortalLoginPage = lazy(() =>
+  import('./modules/portal/PortalLoginPage').then((module) => ({
+    default: module.PortalLoginPage,
+  })),
+);
+const PortalLayout = lazy(() =>
+  import('./modules/portal/PortalLayout').then((module) => ({
+    default: module.PortalLayout,
+  })),
+);
+const PortalOverviewPage = lazy(() =>
+  import('./modules/portal/PortalOverviewPage').then((module) => ({
+    default: module.PortalOverviewPage,
+  })),
+);
+const PortalQuotationsPage = lazy(() =>
+  import('./modules/portal/PortalQuotationsPage').then((module) => ({
+    default: module.PortalQuotationsPage,
+  })),
+);
+const PortalInvoicesPage = lazy(() =>
+  import('./modules/portal/PortalInvoicesPage').then((module) => ({
+    default: module.PortalInvoicesPage,
+  })),
+);
+const PortalBookingsPage = lazy(() =>
+  import('./modules/portal/PortalBookingsPage').then((module) => ({
+    default: module.PortalBookingsPage,
+  })),
+);
+const PortalDocumentsPage = lazy(() =>
+  import('./modules/portal/PortalDocumentsPage').then((module) => ({
+    default: module.PortalDocumentsPage,
+  })),
+);
+const PortalAccountPage = lazy(() =>
+  import('./modules/portal/PortalAccountPage').then((module) => ({
+    default: module.PortalAccountPage,
+  })),
+);
+
 function RouteLoading() {
   const { t } = useLocale();
   return (
@@ -132,6 +175,15 @@ function App() {
                     <Route path="/q/:shareId" element={<PublicQuotationPage />} />
                     <Route path="/login" element={<LoginPage />} />
                     <Route path="/invitation/:token" element={<AcceptInvitationPage />} />
+                    <Route path="/portal/login" element={<PortalLoginPage />} />
+                    <Route path="/portal" element={<PortalLayout />}>
+                      <Route index element={<PortalOverviewPage />} />
+                      <Route path="quotations" element={<PortalQuotationsPage />} />
+                      <Route path="invoices" element={<PortalInvoicesPage />} />
+                      <Route path="bookings" element={<PortalBookingsPage />} />
+                      <Route path="documents" element={<PortalDocumentsPage />} />
+                      <Route path="account" element={<PortalAccountPage />} />
+                    </Route>
                     <Route
                       element={
                         <ProtectedRoute>
@@ -164,21 +216,24 @@ function App() {
                       <Route path="/leads/:id/convert" element={<ConvertLeadPage />} />
                       <Route path="/customers" element={<CustomersPage key="all-customers" />} />
                       <Route
+                        path="/customers/individual"
+                        element={<CustomersPage key="individual-customers" type="Individual" />}
+                      />
+                      <Route
                         path="/customers/corporate"
-                        element={<CustomersPage key="corporate" corporate />}
+                        element={<CustomersPage key="corporate-customers" type="Corporate" />}
                       />
                       <Route path="/customers/new" element={<CrmFormPage kind="customers" />} />
                       <Route path="/customers/:id" element={<CustomerFilePage />} />
+                      <Route path="/customers/:id/file" element={<CustomerFilePage />} />
                       <Route
                         path="/customers/:id/edit"
                         element={<CrmFormPage kind="customers" />}
                       />
                       <Route path="/suppliers" element={<SuppliersPage />} />
                       <Route path="/suppliers/new" element={<CrmFormPage kind="suppliers" />} />
-                      <Route
-                        path="/suppliers/:id"
-                        element={<CrmFormPage kind="suppliers" readOnly />}
-                      />
+                      <Route path="/suppliers/:id" element={<SupplierFilePage />} />
+                      <Route path="/suppliers/:id/statement" element={<SupplierStatementPage />} />
                       <Route
                         path="/suppliers/:id/edit"
                         element={<CrmFormPage kind="suppliers" />}

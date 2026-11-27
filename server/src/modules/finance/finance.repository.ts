@@ -10,6 +10,9 @@ import type {
   FinanceInvoice,
   FinancePayment,
   FinanceReports,
+  EligibleBooking,
+  EligibleInvoice,
+  EligibleTargetsResponse,
 } from '../../../../shared/finance/finance.contracts.js';
 import { pool } from '../../database/pool.js';
 import { HttpError } from '../../http/errors.js';
@@ -29,8 +32,8 @@ export async function readReportedBookingValue() {
 // All calculations remain SQL DECIMAL values. mysql2 transports them as text.
 // Invoices do not contribute to booking revenue: deposit/proforma documents
 // could otherwise count the same booking more than once.
-const bookingProjection = `SELECT CAST(b.id AS CHAR) AS id,b.booking_reference AS reference,b.customer_name AS customer,
-  b.agent_id AS agentId,u.full_name AS agent,b.service_category AS category,b.currency,b.total_amount AS totalAmount,b.is_reporting AS isReporting,
+const bookingProjection = `SELECT CAST(b.id AS CHAR) AS id,CAST(b.customer_id AS CHAR) AS customerId,b.booking_reference AS reference,b.legacy_reference AS legacyReference,b.customer_name AS customer,
+  COALESCE(tb.owner_id, b.agent_id) AS agentId,u.full_name AS agent,b.service_category AS category,b.currency,b.total_amount AS totalAmount,b.is_reporting AS isReporting,
   CAST(COALESCE(p.received,0) AS DECIMAL(20,2)) AS paidAmount,
   GREATEST(b.total_amount-COALESCE(p.received,0),0) AS outstandingBalance,
   CAST(COALESCE(p.supplierPaid,0) AS DECIMAL(20,2)) AS supplierPaid,
@@ -43,7 +46,8 @@ const bookingProjection = `SELECT CAST(b.id AS CHAR) AS id,b.booking_reference A
     WHEN COALESCE(p.received,0)>0 THEN 'partially_paid' ELSE 'unpaid' END AS paymentStatus,
   CAST(i.id AS CHAR) AS invoiceId,i.invoice_number AS invoiceNumber,i.status AS invoiceStatus,i.issued_on AS invoiceDate
   ${connectedBookingAccounts}
-  LEFT JOIN users u ON u.id=b.agent_id
+  LEFT JOIN travel_bookings tb ON tb.finance_id=b.id
+  LEFT JOIN users u ON u.id=COALESCE(tb.owner_id, b.agent_id)
   LEFT JOIN (SELECT booking_id,
     SUM(CASE WHEN purpose='customer_receipt' THEN amount WHEN purpose='customer_refund' THEN -amount ELSE 0 END) AS received,
     SUM(CASE WHEN purpose='supplier_payment' THEN amount WHEN purpose='supplier_refund' THEN -amount ELSE 0 END) AS supplierPaid
@@ -55,8 +59,10 @@ function bookingFilter(query: FinanceQuery, currency: string) {
   const values: (string | number)[] = [currency];
   if (query.search) {
     const pattern = `%${query.search.replace(/[!%_]/g, '!$&')}%`;
-    clauses.push("(e.reference LIKE ? ESCAPE '!' OR e.customer LIKE ? ESCAPE '!')");
-    values.push(pattern, pattern);
+    clauses.push(
+      "(e.reference LIKE ? ESCAPE '!' OR e.legacyReference LIKE ? ESCAPE '!' OR e.customer LIKE ? ESCAPE '!' OR e.agent LIKE ? ESCAPE '!' OR e.invoiceNumber LIKE ? ESCAPE '!' OR CAST(e.id AS CHAR) LIKE ? ESCAPE '!' OR CONCAT('BK-', e.id) LIKE ? ESCAPE '!' OR CONCAT('TN-BK-', e.id) LIKE ? ESCAPE '!')",
+    );
+    values.push(pattern, pattern, pattern, pattern, pattern, pattern, pattern, pattern);
   }
   if (query.agent) {
     clauses.push('e.agentId = ?');
@@ -106,15 +112,100 @@ export async function readFinanceConfiguration() {
 }
 export async function readFinanceOptions() {
   const [agents] = await pool.query<(RowDataPacket & { id: string; name: string })[]>(
-    "SELECT id,full_name AS name FROM users u WHERE status='active' OR EXISTS(SELECT 1 FROM finance_booking_accounts b WHERE b.agent_id=u.id) ORDER BY full_name",
+    "SELECT id,full_name AS name FROM users u WHERE status='active' OR EXISTS(SELECT 1 FROM finance_booking_accounts b WHERE b.agent_id=u.id) OR EXISTS(SELECT 1 FROM travel_bookings tb WHERE tb.owner_id=u.id) ORDER BY full_name",
   );
   const [suppliers] = await pool.query<(RowDataPacket & { id: string; name: string })[]>(
     'SELECT CAST(id AS CHAR) AS id,full_name AS name FROM suppliers s WHERE archived_at IS NULL OR EXISTS(SELECT 1 FROM finance_booking_suppliers link WHERE link.supplier_id=s.id) ORDER BY full_name',
   );
-  const [currencies] = await pool.query<RowDataPacket[]>(
-    'SELECT DISTINCT currency FROM finance_booking_accounts UNION SELECT currency FROM finance_invoices UNION SELECT base_currency AS currency FROM project_settings ORDER BY currency',
+  const [customers] = await pool.query<(RowDataPacket & { id: string; name: string })[]>(
+    "SELECT CAST(id AS CHAR) AS id, full_name AS name FROM customers WHERE archived_at IS NULL AND status<>'Suspended' ORDER BY full_name",
   );
-  return { agents, suppliers, currencies: currencies.map((row) => String(row.currency)) };
+  const [currencies] = await pool.query<RowDataPacket[]>(
+    'SELECT DISTINCT currency FROM finance_booking_accounts ' +
+      'UNION SELECT currency FROM finance_invoices ' +
+      'UNION SELECT base_currency AS currency FROM project_settings ' +
+      'UNION SELECT code AS currency FROM project_currencies ' +
+      'ORDER BY currency',
+  );
+  return {
+    agents,
+    suppliers,
+    customers,
+    currencies: currencies.map((row) => String(row.currency)),
+  };
+}
+
+export async function readEligibleTargets(customerId: string): Promise<EligibleTargetsResponse> {
+  const [bookings] = await pool.execute<(RowDataPacket & EligibleBooking)[]>(
+    `SELECT
+      CAST(f.id AS CHAR) AS id,
+      f.booking_reference AS reference,
+      f.currency,
+      CAST(f.total_amount AS CHAR) AS totalAmount,
+      CAST(COALESCE(p.received, 0) AS CHAR) AS paidAmount,
+      CAST(GREATEST(f.total_amount - COALESCE(p.received, 0), 0) AS CHAR) AS outstandingBalance,
+      b.status,
+      CASE
+        WHEN f.total_amount <= COALESCE(p.received, 0) THEN 'fully_paid'
+        WHEN COALESCE(p.received, 0) > 0 THEN 'partially_paid'
+        ELSE 'unpaid'
+      END AS paymentStatus
+    FROM finance_booking_accounts f
+    JOIN travel_bookings b ON b.finance_id = f.id
+    LEFT JOIN (
+      SELECT booking_id,
+        SUM(CASE WHEN purpose='customer_receipt' THEN amount WHEN purpose='customer_refund' THEN -amount ELSE 0 END) AS received
+      FROM finance_payments WHERE status='verified' GROUP BY booking_id
+    ) p ON p.booking_id = f.id
+    WHERE f.customer_id = ? AND b.status IN ('confirmed', 'completed')
+      AND (f.total_amount - COALESCE(p.received, 0)) > 0
+    ORDER BY f.id DESC`,
+    [customerId],
+  );
+
+  const [invoices] = await pool.execute<(RowDataPacket & EligibleInvoice)[]>(
+    `SELECT
+      CAST(i.id AS CHAR) AS id,
+      COALESCE(i.invoice_number, i.reference_code) AS number,
+      i.reference_code AS referenceCode,
+      CAST(i.booking_id AS CHAR) AS bookingId,
+      f.booking_reference AS bookingReference,
+      i.currency,
+      CAST(i.amount AS CHAR) AS totalAmount,
+      CAST(COALESCE(p.received, 0) AS CHAR) AS paidAmount,
+      CAST(GREATEST(i.amount - COALESCE(p.received, 0), 0) AS CHAR) AS outstandingBalance,
+      i.status
+    FROM finance_invoices i
+    LEFT JOIN finance_booking_accounts f ON f.id = i.booking_id
+    LEFT JOIN finance_invoice_customers link ON link.invoice_id = i.id
+    LEFT JOIN (
+      SELECT
+        target_invoice_id,
+        SUM(net_amount) AS received
+      FROM (
+        SELECT p.invoice_id AS target_invoice_id,
+          SUM(CASE WHEN p.purpose IN ('customer_receipt', 'supplier_payment') THEN p.amount WHEN p.purpose IN ('customer_refund', 'supplier_refund') THEN -p.amount ELSE 0 END) AS net_amount
+        FROM finance_payments p
+        WHERE p.status='verified' AND p.invoice_id IS NOT NULL
+        GROUP BY p.invoice_id
+        UNION ALL
+        SELECT i2.id AS target_invoice_id,
+          SUM(CASE WHEN p.purpose IN ('customer_receipt', 'supplier_payment') THEN p.amount WHEN p.purpose IN ('customer_refund', 'supplier_refund') THEN -p.amount ELSE 0 END) AS net_amount
+        FROM finance_payments p
+        JOIN finance_invoices i2 ON i2.booking_id = p.booking_id AND (p.invoice_id IS NULL OR p.invoice_id <> i2.id)
+        WHERE p.status='verified' AND p.booking_id IS NOT NULL
+        GROUP BY i2.id
+      ) combined_payments
+      GROUP BY target_invoice_id
+    ) p ON p.target_invoice_id = i.id
+    WHERE i.party = 'customer' AND i.status = 'issued'
+      AND ((f.customer_id = ?) OR (i.booking_id IS NULL AND link.customer_id = ?))
+      AND (i.amount - COALESCE(p.received, 0)) > 0
+    ORDER BY i.id DESC`,
+    [customerId, customerId],
+  );
+
+  return { bookings, invoices };
 }
 export async function readFinanceBookings(
   query: FinanceQuery,
@@ -129,9 +220,26 @@ export async function readFinanceBookings(
   );
   const total = Number(counts[0].total);
   if (exportAll && total > 10000) throw new HttpError(422, 'EXPORT_TOO_LARGE');
-  const pageSize = exportAll ? 10000 : 50;
+  const pageSize = exportAll ? 10000 : (query.pageSize ?? 50);
+  const sortMap: Record<string, string> = {
+    reference: 'e.reference',
+    customer: 'e.customer',
+    totalAmount: 'e.totalAmount',
+    paidAmount: 'e.paidAmount',
+    outstandingBalance: 'e.outstandingBalance',
+    profit: 'e.profit',
+    profitMargin: 'e.profitMargin',
+    paymentStatus: 'e.paymentStatus',
+    invoiceNumber: 'e.invoiceNumber',
+    bookedAt: 'e.bookedAt',
+  };
+  const direction = query.sortDirection === 'desc' ? 'DESC' : 'ASC';
+  const orderClause =
+    query.sortKey && sortMap[query.sortKey]
+      ? `${sortMap[query.sortKey]} ${direction}, e.bookedAt DESC, CAST(e.id AS UNSIGNED) DESC`
+      : 'e.bookedAt DESC, CAST(e.id AS UNSIGNED) DESC';
   const [bookings] = await pool.execute<(RowDataPacket & FinanceBooking)[]>(
-    `SELECT e.* FROM (${bookingProjection}) e ${filter.where} ORDER BY e.bookedAt DESC,CAST(e.id AS UNSIGNED) DESC LIMIT ? OFFSET ?`,
+    `SELECT e.* FROM (${bookingProjection}) e ${filter.where} ORDER BY ${orderClause} LIMIT ? OFFSET ?`,
     [...filter.values, pageSize, exportAll ? 0 : (query.page - 1) * pageSize],
   );
   const [summaries] = await pool.execute<(RowDataPacket & FinanceSummary)[]>(
@@ -150,7 +258,37 @@ export async function readFinanceBookings(
     },
   };
 }
-const invoiceColumns = `CAST(i.id AS CHAR) AS id,CAST(i.booking_id AS CHAR) AS bookingId,e.reference AS bookingReference,i.invoice_number AS number,i.party,i.bill_to AS billTo,i.kind,i.status,i.currency,i.amount,i.issued_on AS issuedOn,i.due_on AS dueOn,i.payment_terms AS terms,i.notes`;
+const invoiceColumns = `CAST(i.id AS CHAR) AS id,i.reference_code AS referenceCode,i.legacy_reference AS legacyReference,CAST(i.booking_id AS CHAR) AS bookingId,e.reference AS bookingReference,i.invoice_number AS number,i.party,CAST(i.supplier_id AS CHAR) AS supplierId,i.bill_to AS billTo,i.kind,i.status,i.currency,i.amount,i.issued_on AS issuedOn,i.due_on AS dueOn,i.payment_terms AS terms,i.notes,i.attachment_url AS attachmentUrl,
+  CAST(COALESCE(p.received, 0) AS CHAR) AS paidAmount,
+  CAST(GREATEST(i.amount - COALESCE(p.received, 0), 0) AS CHAR) AS outstandingBalance,
+  CASE
+    WHEN i.status = 'void' THEN 'void'
+    WHEN COALESCE(p.received, 0) >= i.amount THEN 'paid'
+    WHEN COALESCE(p.received, 0) > 0 THEN 'partially_paid'
+    ELSE 'unpaid'
+  END AS paymentStatus`;
+
+const invoicePaymentJoin = `LEFT JOIN (
+  SELECT
+    target_invoice_id,
+    SUM(net_amount) AS received
+  FROM (
+    SELECT p.invoice_id AS target_invoice_id,
+      SUM(CASE WHEN p.purpose IN ('customer_receipt', 'supplier_payment') THEN p.amount WHEN p.purpose IN ('customer_refund', 'supplier_refund') THEN -p.amount ELSE 0 END) AS net_amount
+    FROM finance_payments p
+    WHERE p.status='verified' AND p.invoice_id IS NOT NULL
+    GROUP BY p.invoice_id
+    UNION ALL
+    SELECT i2.id AS target_invoice_id,
+      SUM(CASE WHEN p.purpose IN ('customer_receipt', 'supplier_payment') THEN p.amount WHEN p.purpose IN ('customer_refund', 'supplier_refund') THEN -p.amount ELSE 0 END) AS net_amount
+    FROM finance_payments p
+    JOIN finance_invoices i2 ON i2.booking_id = p.booking_id AND (p.invoice_id IS NULL OR p.invoice_id <> i2.id)
+    WHERE p.status='verified' AND p.booking_id IS NOT NULL
+    GROUP BY i2.id
+  ) combined_payments
+  GROUP BY target_invoice_id
+) p ON p.target_invoice_id = i.id`;
+
 export async function readFinanceInvoices(
   query: FinanceInvoiceQuery,
   currency: string,
@@ -164,8 +302,8 @@ export async function readFinanceInvoices(
   if (query.search) {
     const pattern = `%${query.search.replace(/[!%_]/g, '!$&')}%`;
     where +=
-      " AND (i.invoice_number LIKE ? ESCAPE '!' OR i.bill_to LIKE ? ESCAPE '!' OR e.reference LIKE ? ESCAPE '!')";
-    values.push(pattern, pattern, pattern);
+      " AND (i.reference_code LIKE ? ESCAPE '!' OR i.legacy_reference LIKE ? ESCAPE '!' OR i.invoice_number LIKE ? ESCAPE '!' OR i.bill_to LIKE ? ESCAPE '!' OR e.reference LIKE ? ESCAPE '!' OR CAST(i.id AS CHAR) LIKE ? ESCAPE '!' OR CONCAT('INV-', i.id) LIKE ? ESCAPE '!' OR CONCAT('TN-INV-', i.id) LIKE ? ESCAPE '!')";
+    values.push(pattern, pattern, pattern, pattern, pattern, pattern, pattern, pattern);
   }
   if (query.party) {
     where += ' AND i.party=?';
@@ -175,13 +313,29 @@ export async function readFinanceInvoices(
     where += ' AND i.status=?';
     values.push(query.invoiceStatus);
   }
-  const from = `FROM finance_invoices i LEFT JOIN (${bookingProjection}) e ON CAST(e.id AS UNSIGNED)=i.booking_id ${where}`;
+  const from = `FROM finance_invoices i LEFT JOIN (${bookingProjection}) e ON CAST(e.id AS UNSIGNED)=i.booking_id ${invoicePaymentJoin} ${where}`;
   const [counts] = await pool.execute<RowDataPacket[]>(`SELECT COUNT(*) AS total ${from}`, values);
   const total = Number(counts[0].total);
   if (exportAll && total > 10000) throw new HttpError(422, 'EXPORT_TOO_LARGE');
-  const pageSize = exportAll ? 10000 : 50;
+  const pageSize = exportAll ? 10000 : (query.pageSize ?? 50);
+  const invoiceSortMap: Record<string, string> = {
+    number: 'i.invoice_number',
+    referenceCode: 'i.reference_code',
+    bookingReference: 'e.reference',
+    billTo: 'i.bill_to',
+    kind: 'i.kind',
+    amount: 'i.amount',
+    issuedOn: 'i.issued_on',
+    dueOn: 'i.due_on',
+    status: 'i.status',
+  };
+  const invoiceDirection = query.sortDirection === 'desc' ? 'DESC' : 'ASC';
+  const invoiceOrderClause =
+    query.sortKey && invoiceSortMap[query.sortKey]
+      ? `${invoiceSortMap[query.sortKey]} ${invoiceDirection}, i.id DESC`
+      : 'i.id DESC';
   const [invoices] = await pool.execute<(RowDataPacket & FinanceInvoice)[]>(
-    `SELECT ${invoiceColumns} ${from} ORDER BY i.id DESC LIMIT ? OFFSET ?`,
+    `SELECT ${invoiceColumns} ${from} ORDER BY ${invoiceOrderClause} LIMIT ? OFFSET ?`,
     [...values, pageSize, exportAll ? 0 : (query.page - 1) * pageSize],
   );
   return { invoices, total, page: exportAll ? 1 : query.page, pageSize };
@@ -193,11 +347,11 @@ export async function readFinanceBookingDetail(id: string) {
   );
   if (!bookings[0]) throw new HttpError(404, 'NOT_FOUND');
   const [payments] = await pool.execute<(RowDataPacket & FinancePayment)[]>(
-    'SELECT CAST(p.id AS CHAR) AS id,p.purpose,p.status,p.amount,p.currency,p.method,p.reference,p.settled_on AS settledOn,u.full_name AS processedBy,p.notes FROM finance_payments p LEFT JOIN users u ON u.id=p.processed_by WHERE p.booking_id=? ORDER BY p.id DESC',
+    'SELECT CAST(p.id AS CHAR) AS id,p.payment_code AS paymentCode,p.purpose,p.status,p.amount,p.currency,p.method,COALESCE(p.payment_code,p.reference) AS reference,p.settled_on AS settledOn,u.full_name AS processedBy,p.notes FROM finance_payments p LEFT JOIN users u ON u.id=p.processed_by WHERE p.booking_id=? ORDER BY p.id DESC',
     [id],
   );
   const [invoices] = await pool.execute<(RowDataPacket & FinanceInvoice)[]>(
-    `SELECT ${invoiceColumns} FROM finance_invoices i JOIN (${bookingProjection}) e ON CAST(e.id AS UNSIGNED)=i.booking_id WHERE i.booking_id=? ORDER BY i.id DESC`,
+    `SELECT ${invoiceColumns} FROM finance_invoices i JOIN (${bookingProjection}) e ON CAST(e.id AS UNSIGNED)=i.booking_id ${invoicePaymentJoin} WHERE i.booking_id=? ORDER BY i.id DESC`,
     [id],
   );
   const [rows] = await pool.execute<RowDataPacket[]>(
@@ -243,14 +397,174 @@ export async function readFinanceBookingDetail(id: string) {
     invoiceDefaults: { items, email: customer?.email ?? null, phone: customer?.phone ?? null },
   };
 }
+function fillChronologicalTimeline(
+  rows: (RowDataPacket & FinanceReports['monthly'][number])[],
+  from?: string,
+  to?: string,
+  isDaily = false,
+): FinanceReports['monthly'] {
+  const map = new Map<string, FinanceReports['monthly'][number]>();
+  for (const row of rows) {
+    map.set(row.month, row);
+  }
+
+  if (
+    from &&
+    to &&
+    /^\d{4}-\d{2}-\d{2}$/.test(from) &&
+    /^\d{4}-\d{2}-\d{2}$/.test(to) &&
+    from <= to
+  ) {
+    if (isDaily) {
+      const current = new Date(from + 'T00:00:00Z');
+      const end = new Date(to + 'T00:00:00Z');
+      const timeline: FinanceReports['monthly'] = [];
+      while (current <= end) {
+        const key = current.toISOString().slice(0, 10);
+        const existing = map.get(key);
+        if (existing) {
+          timeline.push({
+            month: key,
+            bookings: Number(existing.bookings),
+            revenue: existing.revenue ?? '0.00',
+            cost:
+              existing.cost === null || existing.cost === undefined ? null : String(existing.cost),
+            profit:
+              existing.profit === null || existing.profit === undefined
+                ? null
+                : String(existing.profit),
+          });
+        } else {
+          timeline.push({
+            month: key,
+            bookings: 0,
+            revenue: '0.00',
+            cost: '0.00',
+            profit: '0.00',
+          });
+        }
+        current.setUTCDate(current.getUTCDate() + 1);
+      }
+      return timeline;
+    }
+
+    const startParts = from.split('-').map(Number);
+    const endParts = to.split('-').map(Number);
+    let curYear = startParts[0];
+    let curMonth = startParts[1];
+    const endYear = endParts[0];
+    const endMonth = endParts[1];
+    const timeline: FinanceReports['monthly'] = [];
+    while (curYear < endYear || (curYear === endYear && curMonth <= endMonth)) {
+      const key = `${curYear}-${String(curMonth).padStart(2, '0')}`;
+      const existing = map.get(key);
+      if (existing) {
+        timeline.push({
+          month: key,
+          bookings: Number(existing.bookings),
+          revenue: existing.revenue ?? '0.00',
+          cost:
+            existing.cost === null || existing.cost === undefined ? null : String(existing.cost),
+          profit:
+            existing.profit === null || existing.profit === undefined
+              ? null
+              : String(existing.profit),
+        });
+      } else {
+        timeline.push({
+          month: key,
+          bookings: 0,
+          revenue: '0.00',
+          cost: '0.00',
+          profit: '0.00',
+        });
+      }
+      curMonth++;
+      if (curMonth > 12) {
+        curMonth = 1;
+        curYear++;
+      }
+    }
+    return timeline;
+  }
+
+  if (rows.length > 0) {
+    const startParts = rows[0].month.split('-').map(Number);
+    const lastRowMonth = rows[rows.length - 1].month;
+    const nowMonth = new Date().toISOString().slice(0, 7);
+    const endMonthStr = lastRowMonth > nowMonth ? lastRowMonth : nowMonth;
+    const endParts = endMonthStr.split('-').map(Number);
+    let curYear = startParts[0];
+    let curMonth = startParts[1];
+    const endYear = endParts[0];
+    const endMonth = endParts[1];
+    const timeline: FinanceReports['monthly'] = [];
+    while (curYear < endYear || (curYear === endYear && curMonth <= endMonth)) {
+      const key = `${curYear}-${String(curMonth).padStart(2, '0')}`;
+      const existing = map.get(key);
+      if (existing) {
+        timeline.push({
+          month: key,
+          bookings: Number(existing.bookings),
+          revenue: existing.revenue ?? '0.00',
+          cost:
+            existing.cost === null || existing.cost === undefined ? null : String(existing.cost),
+          profit:
+            existing.profit === null || existing.profit === undefined
+              ? null
+              : String(existing.profit),
+        });
+      } else {
+        timeline.push({
+          month: key,
+          bookings: 0,
+          revenue: '0.00',
+          cost: '0.00',
+          profit: '0.00',
+        });
+      }
+      curMonth++;
+      if (curMonth > 12) {
+        curMonth = 1;
+        curYear++;
+      }
+    }
+    return timeline;
+  }
+
+  return rows.map((row) => ({
+    month: row.month,
+    bookings: Number(row.bookings),
+    revenue: row.revenue ?? '0.00',
+    cost: row.cost === null || row.cost === undefined ? null : String(row.cost),
+    profit: row.profit === null || row.profit === undefined ? null : String(row.profit),
+  }));
+}
+
 export async function readFinanceReportGroups(query: FinanceQuery, currency: string) {
   const { where, values } = bookingFilter(query, currency);
+  let groupFormat = '%Y-%m';
+  let isDaily = false;
+  if (query.from && query.to) {
+    const fromTime = new Date(query.from + 'T00:00:00Z').getTime();
+    const toTime = new Date(query.to + 'T00:00:00Z').getTime();
+    const diffDays = Math.round((toTime - fromTime) / (1000 * 60 * 60 * 24));
+    if (diffDays <= 35) {
+      groupFormat = '%Y-%m-%d';
+      isDaily = true;
+    }
+  }
   const aggregates = `COUNT(*) AS bookings,SUM(e.totalAmount) AS revenue,
+    CASE WHEN COUNT(e.totalCost)=COUNT(*) THEN SUM(e.totalCost) ELSE NULL END AS cost,
+    CASE WHEN COUNT(e.totalCost)=COUNT(*) THEN SUM(e.totalAmount-e.totalCost) ELSE NULL END AS profit`;
+  const agentAggregates = `COUNT(*) AS bookings,SUM(e.totalAmount) AS revenue,
+    COALESCE(SUM(e.paidAmount),0.00) AS cashReceived,
+    COALESCE(SUM(e.outstandingBalance),0.00) AS outstandingBalance,
     CASE WHEN COUNT(e.totalCost)=COUNT(*) THEN SUM(e.totalCost) ELSE NULL END AS cost,
     CASE WHEN COUNT(e.totalCost)=COUNT(*) THEN SUM(e.totalAmount-e.totalCost) ELSE NULL END AS profit`;
   const from = `FROM (${bookingProjection}) e ${where} AND e.isReporting=TRUE`;
   const [monthly] = await pool.execute<(RowDataPacket & FinanceReports['monthly'][number])[]>(
-    `SELECT DATE_FORMAT(e.bookedAt,'%Y-%m') AS month,${aggregates} ${from} GROUP BY DATE_FORMAT(e.bookedAt,'%Y-%m') ORDER BY month`,
+    `SELECT DATE_FORMAT(e.bookedAt,'${groupFormat}') AS month,${aggregates} ${from} GROUP BY DATE_FORMAT(e.bookedAt,'${groupFormat}') ORDER BY month`,
     values,
   );
   const [categories] = await pool.execute<(RowDataPacket & FinanceReports['categories'][number])[]>(
@@ -258,12 +572,28 @@ export async function readFinanceReportGroups(query: FinanceQuery, currency: str
     values,
   );
   const [agents] = await pool.execute<(RowDataPacket & FinanceReports['agents'][number])[]>(
-    `SELECT e.agentId AS id,e.agent AS name,${aggregates},CASE WHEN COUNT(e.totalCost)=COUNT(*) THEN ROUND(SUM(e.totalAmount-e.totalCost)/NULLIF(SUM(e.totalAmount),0)*100,2) ELSE NULL END AS margin ${from} GROUP BY e.agentId,e.agent ORDER BY e.agent`,
+    `SELECT e.agentId AS id,e.agent AS name,${agentAggregates},CASE WHEN COUNT(e.totalCost)=COUNT(*) THEN ROUND(SUM(e.totalAmount-e.totalCost)/NULLIF(SUM(e.totalAmount),0)*100,2) ELSE NULL END AS margin ${from} GROUP BY e.agentId,e.agent ORDER BY e.agent`,
     values,
   );
   return {
-    monthly,
+    monthly: fillChronologicalTimeline(monthly, query.from, query.to, isDaily),
     categories: categories.map((row) => ({ ...row, bookings: Number(row.bookings) })),
-    agents: agents.map((row) => ({ ...row, bookings: Number(row.bookings) })),
+    agents: agents.map((row) => ({
+      id: row.id ? String(row.id) : null,
+      name: row.name ? String(row.name) : null,
+      bookings: Number(row.bookings),
+      revenue: row.revenue !== null && row.revenue !== undefined ? String(row.revenue) : '0.00',
+      cashReceived:
+        row.cashReceived !== null && row.cashReceived !== undefined
+          ? String(row.cashReceived)
+          : '0.00',
+      outstandingBalance:
+        row.outstandingBalance !== null && row.outstandingBalance !== undefined
+          ? String(row.outstandingBalance)
+          : '0.00',
+      cost: row.cost === null || row.cost === undefined ? null : String(row.cost),
+      profit: row.profit === null || row.profit === undefined ? null : String(row.profit),
+      margin: row.margin === null || row.margin === undefined ? null : String(row.margin),
+    })),
   };
 }

@@ -57,4 +57,8 @@ test('report periods use inclusive UTC calendar dates across week and year bound
     from: '2026-03-01',
     to: '2026-03-01',
   });
+  assert.deepEqual(reportDateRange('all', new Date('2026-03-01T00:00:00Z')), {
+    from: '',
+    to: '',
+  });
 });

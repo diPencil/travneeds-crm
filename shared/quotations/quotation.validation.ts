@@ -258,13 +258,19 @@ export const quotationSaveInput = z
     requestKey: id,
   })
   .strict();
-export const quotationListInput = z
-  .object({
-    search: text(160).default(''),
-    status: z
-      .enum(['', 'draft', 'ready', 'sent', 'accepted', 'declined', 'expired', 'booked'])
-      .default(''),
-    type: z.union([z.literal(''), z.enum(quotationTypes)]).default(''),
-    page: z.coerce.number().int().min(1).max(100000).default(1),
-  })
-  .strict();
+export const quotationListInput = z.object({
+  search: text(160).default(''),
+  status: z
+    .enum(['', 'draft', 'ready', 'sent', 'accepted', 'declined', 'expired', 'booked'])
+    .default(''),
+  type: z.union([z.literal(''), z.enum(quotationTypes)]).default(''),
+  page: z.coerce.number().int().min(1).max(100000).default(1),
+  pageSize: z.coerce.number().int().min(1).max(100).default(50),
+  sortKey: z.string().max(50).optional(),
+  sortDirection: z.enum(['asc', 'desc']).optional(),
+  exportAll: z
+    .union([z.enum(['true', 'false']), z.literal('')])
+    .transform((val) => val === 'true')
+    .optional()
+    .default(false),
+});

@@ -13,8 +13,8 @@ export const ToastContainer: React.FC = () => {
       <div
         className={pickDirectionalValue(
           direction,
-          'fixed top-4 right-4 z-[210] space-y-2',
-          'fixed top-4 left-4 z-[210] space-y-2',
+          'fixed top-20 sm:top-24 right-4 sm:right-6 z-[9999] flex flex-col gap-3 max-w-[calc(100vw-2rem)] sm:max-w-md w-full pointer-events-none',
+          'fixed top-20 sm:top-24 left-4 sm:left-6 z-[9999] flex flex-col gap-3 max-w-[calc(100vw-2rem)] sm:max-w-md w-full pointer-events-none',
         )}
       >
         {toasts
@@ -23,7 +23,7 @@ export const ToastContainer: React.FC = () => {
             <Toast key={toast.id} {...toast} onClose={removeToast} />
           ))}
       </div>
-      <div className="pointer-events-none fixed inset-x-3 z-[210] bottom-[max(1rem,env(safe-area-inset-bottom))] flex flex-col items-center gap-2">
+      <div className="pointer-events-none fixed inset-x-4 sm:inset-x-auto sm:left-1/2 sm:-translate-x-1/2 z-[9999] bottom-6 flex flex-col items-center gap-3 max-w-[calc(100vw-2rem)] sm:max-w-md w-full">
         {toasts
           .filter((toast) => toast.placement === 'bottom-center')
           .map((toast) => (

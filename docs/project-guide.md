@@ -25,11 +25,20 @@
 
 Leads وCustomers وSuppliers مجمّعين تحت CRM، مع استعادة البانر والكروت والفلاتر والجداول وأسلوب النماذج الأصلية. الإضافة والتعديل والتفاصيل والبحث والفلاتر والصفحات والتصدير للصفحة الحالية متصلة بقاعدة البيانات. الأرشفة والاستعادة للأدمن فقط، مع حفظ نسخة السجل لمنع الكتابة فوق تعديل أحدث. تحويل Lead إلى Customer معاملة واحدة قابلة لإعادة الطلب دون إنشاء عميل مكرر. التعيين لموظف ينشئ إشعارًا حقيقيًا، والداشبورد يقرأ توزيع مصادر العملاء المحتملين ومتابعات الحساب من الجداول.
 
-User Management يتضمن إنشاء الحسابات وتعديل بياناتها وحالتها واختيار الافتار والقسم والمسمى الوظيفي، الأدوار الفعلية admin/employee، عدد الجلسات وإنهاءها، روابط دعوة منتهية الصلاحية بعد 72 ساعة، وسجل النظام. لا يتم إرسال بريد دعوة تلقائي؛ الأدمن ينسخ الرابط ويشاركه مع الشخص المقصود. قبول الدعوة مرة واحدة ينشئ حسابًا حقيقيًا بكلمة مرور يختارها صاحبه. تغيير دور الحساب أو تعطيله ينهي جلساته. النظام يمنع سحب صلاحيات الأدمن من نفسه أو فقدان آخر أدمن نشط.
+User Management يتضمن إنشاء الحسابات وتعديل بياناتها وحالتها واختيار الافتار أو رفع صورة شخصية مخصصة (Custom Photo Upload) والقسم والمسمى الوظيفي، الأدوار الفعلية admin/employee، عدد الجلسات وإنهاءها، روابط دعوة منتهية الصلاحية بعد 72 ساعة، وسجل النظام. لا يتم إرسال بريد دعوة تلقائي؛ الأدمن ينسخ الرابط ويشاركه مع الشخص المقصود. قبول الدعوة مرة واحدة ينشئ حسابًا حقيقيًا بكلمة مرور يختارها صاحبه. تغيير دور الحساب أو تعطيله ينهي جلساته. النظام يمنع سحب صلاحيات الأدمن من نفسه أو فقدان آخر أدمن نشط.
 
-افتارات Male/Female الأصلية أصول تصميم محلية مش داتا وهمية. الاختيار محفوظ في user_profiles ويظهر في الهيدر والسايدبار والبروفايل وإدارة المستخدمين؛ لا يتم استنتاجه من الاسم. Finance يقرأ الحجوزات المؤكدة والمكتملة من موديول الحجوزات. المدفوعات تعتمد على القيود المثبتة. لا توجد حجوزات ومدفوعات أو مؤشرات أداء موردين مختلقة.
+افتارات Male/Female الأصلية أصول تصميم محلية مش داتا وهمية. تدعم إدارة المستخدمين رفع صورة شخصية حقيقية لكل مستخدم وتخزينها، مع استمرار الافتار الافتراضي حسب اختيار النوع عند عدم رفع صورة. وفي صندوق المحادثات (Inbox)، يظهر الافتار تلقائياً بدل الأحرف الإنجليزية عند عدم وجود صورة بروفايل. Finance يقرأ الحجوزات المؤكدة والمكتملة من موديول الحجوزات. المدفوعات تعتمد على القيود المثبتة. لا توجد حجوزات ومدفوعات أو مؤشرات أداء موردين مختلقة.
 
 المصدر الأول هو `web-source/`. النسخة السابقة في `Travneeds-CRM-old-modules/`. أي مصدر إضافي يوضع داخل `module-sources/`. تظل هذه المجلدات محلية وخارج Git والفحوص، والكود المختار ينتقل إلى الموديول الذي يملكه.
+
+## Corporate Client Portal & Permission Matrix
+
+بوابة عملاء الشركات (`/portal`) توفر مساحة عمل مستقلة ومعزولة أمنياً لعملاء الشركات للاطلاع على عروض الأسعار، الفواتير التفصيلية، الحجوزات المؤكدة، ومستندات السفر وعقود الحساب.
+- **Dynamic Module Architecture:** صُمم النظام بهندسة قابلة للتوسع التلقائي (`PORTAL_MODULES`). أي موديول أو ميزة جديدة تُضاف مستقبلاً تصبح متاحة ومفعّلة فوراً لجميع حسابات الشركات الحالية والجديدة افتراضياً (`defaultEnabled: true`) دون الحاجة لتشغيل هجرات قاعدة بيانات أو تعديل حسابات الشركات يدوياً.
+- **Portal Permission Matrix:** صفحة تحكم مركزية في مصفوفة الصلاحيات تحت `/users/roles?tab=portal` تتيح للأدمن استعراض كل عملاء الشركات وموديولات البوابة، والتحكم في تفعيل أو إخفاء أي موديول لشركة محددة، مع دعم الحفظ المجمع وإعادة التعيين للافتراضي.
+- **Customer File Control:** إدارة صلاحيات الموديولات متاحة أيضاً مباشرة من كارت البوابة داخل ملف العميل (`CorporatePortalCard` في `/customers/:id`).
+- **Enforcement & Security:** التحقق من الصلاحيات محكم على السيرفر عبر `requirePortalModule` الذي يُرجع 403 `PORTAL_MODULE_DISABLED` في حال محاولة طلب موديول معطل، كما تُخفي الواجهة الروابط من القائمة الجانبية وتمنع التصفح المباشر عبر التوجيه للرئيسية، وتستبعد بطاقات ومؤشرات الموديول المعطل من شاشة النظرة العامة (`Overview`).
+- **Admin Preview Mode:** ميزة "الدخول كعميل (Login as Corporate)" تفتح جلسة معاينة آمنة في تبويب جديد دون المساس بجلسة الأدمن الأصلية، مع شريط تنبيهي علوي ورابط للعودة الفورية لملف العميل.
 
 ## حدود التنفيذ الحالية
 
@@ -55,11 +64,11 @@ System Audit Trail عاد بجدوله الأصلي ذي السبعة أعمدة
 
 ## Finance restoration
 
-General Finance, invoice directory/details, client/supplier invoice layouts, payment entry and overview/profit/agent reports are implemented. The Travel Bookings adapter feeds the administrator read APIs. Reporting counts confirmed and completed bookings. Payment posting, supplier invoice entry and payment gateways are deferred. No operational data is seeded.
+General Finance, invoice directory/details, client/supplier invoice layouts, payment entry and overview/profit/agent reports are implemented. The Travel Bookings adapter feeds the administrator read APIs. Reporting counts confirmed and completed bookings. Payment posting, customer receipts and refunds, supplier invoice registration/approval, supplier settlement (advance balance deduction and direct settlement), unified receivables between bookings and linked invoices, and booking cancellation financial settlements (fees, customer refunds, supplier penalties) are fully active and verified across EGP and USD. No operational data is seeded.
 
 ## Itemized invoice workflow
 
-Manual customer invoices now work without Trips: editable versioned drafts, item quantities/prices, fixed discount, explicit optional tax, immutable issued documents and locked sequential numbering. Company identity and billing details are stored as snapshots. A4-oriented document styling supports Arabic/English and native browser print/Save PDF. The booking selector prefills the saved customer, currency, traveler subtotal, selected extras and separately charged rooms as editable items. Supplier invoice entry, payment posting, invoice email delivery, tax registration/e-invoicing integrations and reversal/credit-note workflows are deferred. Invoice creation does not create a fake booking or increase booking reports.
+Manual customer invoices now work without Trips: editable versioned drafts, item quantities/prices, fixed discount, explicit optional tax, immutable issued documents and locked sequential numbering. Company identity and billing details are stored as snapshots. A4-oriented document styling supports Arabic/English and native browser print/Save PDF. The booking selector prefills the saved customer, currency, traveler subtotal, selected extras and separately charged rooms as editable items. Supplier invoice entry, approval, attachment handling, payment posting, and cancellation settlements are fully implemented. Invoice creation does not create a fake booking or increase booking reports.
 
 ## Travel and communications
 
@@ -78,3 +87,13 @@ Travel Catalogue has database-backed Destinations, Multi Day Categories, Hotels,
 ## Business Overview
 
 الداشبورد تعرض الكوتيشنات والحجوزات وفق صلاحيات كل مستخدم، مع إحصائيات العملاء والليدز على مستوى الشركة. نسبة التحويل هي الليدز المرتبطة بعميل من إجمالي الليدز غير المؤرشفة. كفاءة الحجوزات هي نسبة الحجوزات المؤكدة أو المكتملة من الحجوزات غير الملغاة، وتظهر شرطة عند غياب الحجوزات. يعرض النشاط أحدث ست رسائل واردة وفق صلاحيات Inbox. الرسم يجمع السجلات حسب تاريخ الإنشاء خلال آخر ثمانية أسابيع أو ستة أشهر تقويمية بالتوقيت العالمي ويستبعد الحجوزات الملغاة. قيمة الحجوزات المؤكدة والمكتملة تظهر للأدمن حسب العملة باستخدام نفس مصدر بيانات Finance.
+
+## Corporate Client Portal (بوابة الشركات)
+
+بوابة مخصصة ومستقلة لعملاء الشركات (`customers.type = 'Corporate'`) تحت المسار `/portal`:
+- مسارات نظيفة دلالية: `/portal` (نظرة عامة)، `/portal/quotations` (عروض الأسعار)، `/portal/invoices` (الفواتير والمطالبات)، `/portal/bookings` (الحجوزات والرحلات المؤكدة)، `/portal/documents` (العقود والمستندات)، `/portal/account` (ملف الشركة وتغيير كلمة المرور).
+- صفحة تسجيل دخول مخصصة للبوابة `/portal/login`، مع دعم التسجيل المزدوج الذكي من صفحة الدخول الرئيسية `/login`.
+- إدارة البوابة من داخل ملف العميل (`/customers/:id`): تفعيل البوابة، توليد كلمة مرور عشوائية مؤقتة، إعادة تعيين كلمة المرور، أو تعطيل البوابة مع إلغاء الجلسات النشطة فورياً.
+- ميزة استعراض الأدمن كشركة (Admin Preview / Impersonation Mode) بفتح علامة تبويب جديدة بدون المساس بجلسة الأدمن أو إغلاقها، مع ظهور شريط تحذيري علوي يوضح وضع المعاينة للأدمن.
+- أمان كامل وعزل صارم: تشفير كلمات المرور باستخدام `scrypt-v1`، جلسات كوكي منفصلة `portal_session` مشفرة ومحمية بـ HttpOnly وSameSite Strict، وربط كافة الاستعلامات بـ `customer_id` الخاص بالجلسة حصراً.
+

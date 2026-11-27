@@ -10,15 +10,45 @@ import { HttpError } from '../../http/errors.js';
 export async function readInvoiceDocument(id: string): Promise<InvoiceDocument> {
   const [rows] = await pool.execute<(RowDataPacket & InvoiceDocument)[]>(
     `SELECT
-    CAST(i.id AS CHAR) AS id,CAST(i.booking_id AS CHAR) AS bookingId,b.booking_reference AS bookingReference,
-    i.invoice_number AS number,i.party,i.bill_to AS billTo,i.kind,i.status,i.currency,i.amount,
+    CAST(i.id AS CHAR) AS id,i.reference_code AS referenceCode,i.legacy_reference AS legacyReference,CAST(i.booking_id AS CHAR) AS bookingId,b.booking_reference AS bookingReference,
+    i.invoice_number AS number,i.party,CAST(i.supplier_id AS CHAR) AS supplierId,i.bill_to AS billTo,i.kind,i.status,i.currency,i.amount,
     i.issued_on AS issuedOn,i.due_on AS dueOn,i.payment_terms AS terms,i.notes,i.document_date AS documentDate,
     i.customer_email AS customerEmail,i.customer_phone AS customerPhone,i.customer_address AS customerAddress,
     i.issuer_name AS issuerName,i.issuer_logo AS issuerLogo,i.issuer_address AS issuerAddress,i.issuer_contact AS issuerContact,
     i.customer_reference AS reference,i.subtotal,i.discount_amount AS discount,i.tax_rate AS taxRate,i.tax_label AS taxLabel,
-    i.tax_amount AS taxAmount,i.version,CAST(c.customer_id AS CHAR) AS customerId FROM finance_invoices i
+    i.tax_amount AS taxAmount,i.version,CAST(c.customer_id AS CHAR) AS customerId,i.attachment_url AS attachmentUrl,
+    CAST(COALESCE(p.received, 0) AS CHAR) AS paidAmount,
+    CAST(GREATEST(i.amount - COALESCE(p.received, 0), 0) AS CHAR) AS outstandingBalance,
+    CASE
+      WHEN i.status = 'void' THEN 'void'
+      WHEN COALESCE(p.received, 0) >= i.amount THEN 'paid'
+      WHEN COALESCE(p.received, 0) > 0 THEN 'partially_paid'
+      ELSE 'unpaid'
+    END AS paymentStatus
+    FROM finance_invoices i
     LEFT JOIN finance_booking_accounts b ON b.id=i.booking_id
-    LEFT JOIN finance_invoice_customers c ON c.invoice_id=i.id WHERE i.id=?`,
+    LEFT JOIN finance_invoice_customers c ON c.invoice_id=i.id
+    LEFT JOIN (
+      SELECT
+        target_invoice_id,
+        SUM(net_amount) AS received
+      FROM (
+        SELECT p.invoice_id AS target_invoice_id,
+          SUM(CASE WHEN p.purpose IN ('customer_receipt', 'supplier_payment') THEN p.amount WHEN p.purpose IN ('customer_refund', 'supplier_refund') THEN -p.amount ELSE 0 END) AS net_amount
+        FROM finance_payments p
+        WHERE p.status='verified' AND p.invoice_id IS NOT NULL
+        GROUP BY p.invoice_id
+        UNION ALL
+        SELECT i2.id AS target_invoice_id,
+          SUM(CASE WHEN p.purpose IN ('customer_receipt', 'supplier_payment') THEN p.amount WHEN p.purpose IN ('customer_refund', 'supplier_refund') THEN -p.amount ELSE 0 END) AS net_amount
+        FROM finance_payments p
+        JOIN finance_invoices i2 ON i2.booking_id = p.booking_id AND (p.invoice_id IS NULL OR p.invoice_id <> i2.id)
+        WHERE p.status='verified' AND p.booking_id IS NOT NULL
+        GROUP BY i2.id
+      ) combined_payments
+      GROUP BY target_invoice_id
+    ) p ON p.target_invoice_id = i.id
+    WHERE i.id=?`,
     [id],
   );
   if (!rows[0]) throw new HttpError(404, 'NOT_FOUND');

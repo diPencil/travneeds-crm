@@ -206,6 +206,35 @@ export async function linkHotelOption(
   if (advanceVersion && 'affectedRows' in result && result.affectedRows)
     await db.execute('UPDATE travel_catalogue SET version=version+1 WHERE id=?', [hotelId]);
 }
+export async function deleteCatalogueEntry(kind: CatalogueKind, id: string, actor: AuthUser) {
+  return transaction(async (db) => {
+    await db.execute('SELECT id FROM project_settings WHERE id=1 FOR UPDATE');
+    await readCatalogueEntry(db, id, kind);
+
+    if (kind === 'hotels') {
+      const [rooms] = await db.execute<RowDataPacket[]>(
+        'SELECT id FROM travel_catalogue WHERE hotel_id=? AND kind="rooms"',
+        [id],
+      );
+      for (const room of rooms) {
+        await db.execute('DELETE FROM travel_catalogue_media WHERE entry_id=?', [room.id]);
+        await db.execute('DELETE FROM travel_catalogue WHERE id=?', [room.id]);
+      }
+      await db.execute('DELETE FROM travel_hotel_options WHERE hotel_id=?', [id]);
+    }
+    await db.execute('DELETE FROM travel_hotel_options WHERE option_id=?', [id]);
+    await db.execute('DELETE FROM travel_catalogue_media WHERE entry_id=?', [id]);
+    await db.execute('DELETE FROM travel_catalogue WHERE id=? AND kind=?', [id, kind]);
+
+    await writeAuditEvent(db, {
+      actorId: actor.id,
+      action: 'catalogue.deleted',
+      module: 'quotations',
+      entityType: kind,
+      entityId: id,
+    });
+  });
+}
 export async function isCatalogueMedia(id: string) {
   const [rows] = await pool.execute<RowDataPacket[]>(
     'SELECT 1 FROM travel_catalogue_media WHERE media_id=? LIMIT 1',

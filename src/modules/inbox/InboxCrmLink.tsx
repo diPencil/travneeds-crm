@@ -4,7 +4,6 @@ import { Link2 } from 'lucide-react';
 import type { CrmDirectory } from '../../../shared/crm/crm.contracts';
 import { Button } from '../../components/ui/Button';
 import { DataState } from '../../components/ui/DataState';
-import { Input } from '../../components/ui/Input';
 import { Select } from '../../components/ui/Select';
 import { useToastContext } from '../../hooks/useToastContext';
 import { apiRequest, ApiError } from '../../lib/http/api';
@@ -31,7 +30,6 @@ export function InboxCrmLink({
   const { csrfToken } = useAuth();
   const toast = useToastContext();
   const [editing, setEditing] = useState(false);
-  const [search, setSearch] = useState('');
   const [selection, setSelection] = useState('');
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
@@ -39,11 +37,7 @@ export function InboxCrmLink({
   const directory = isLead ? 'leads' : 'customers';
   const recordLabel = isLead ? text('Lead', 'ليد') : text('Customer', 'العميل');
   const prefix = isLead ? 'LD' : 'CUST';
-  const records = useApiResource<CrmDirectory>(
-    editing && search.trim()
-      ? `/crm/${directory}?${new URLSearchParams({ search: search.trim() })}`
-      : null,
-  );
+  const records = useApiResource<CrmDirectory>(editing ? `/crm/${directory}?pageSize=100` : null);
 
   async function save(nextId: string | null) {
     if (!csrfToken || saving) return;
@@ -82,9 +76,13 @@ export function InboxCrmLink({
       setSaving(false);
     }
   }
+
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (records.data?.records.some((record) => record.id === selection)) void save(selection);
+    if (!selection) return;
+    if (records.data?.records.some((record) => record.id === selection)) {
+      void save(selection);
+    }
   }
 
   if (!recordId && !allowEdit) return null;
@@ -102,28 +100,26 @@ export function InboxCrmLink({
             </bdi>
           </Link>
         )}
-        {allowEdit && (
+        {allowEdit && !editing && (
           <Button
             size="sm"
             variant="outline"
             type="button"
-            aria-expanded={editing}
             disabled={saving}
             onClick={() => {
-              setEditing((value) => !value);
+              setEditing(true);
+              setSelection(recordId ?? '');
               setError('');
             }}
           >
             <Link2 size={15} aria-hidden="true" />
-            {editing
-              ? text('Cancel', 'إلغاء')
-              : isLead
-                ? recordId
-                  ? text('Change lead link', 'تغيير ربط الليد')
-                  : text('Link existing lead', 'ربط ليد موجود')
-                : recordId
-                  ? text('Change customer link', 'تغيير ربط العميل')
-                  : text('Link customer', 'ربط عميل')}
+            {isLead
+              ? recordId
+                ? text('Change lead link', 'تغيير ربط الليد')
+                : text('Link existing lead', 'ربط ليد موجود')
+              : recordId
+                ? text('Change customer link', 'تغيير ربط العميل')
+                : text('Link customer', 'ربط عميل')}
           </Button>
         )}
         {allowEdit && isLead && !recordId && !editing && (
@@ -132,49 +128,72 @@ export function InboxCrmLink({
           </Button>
         )}
       </div>
+
       {editing && allowEdit && (
         <form onSubmit={submit} className="space-y-3">
-          <Input
-            id={`inbox-${kind}-search`}
-            label={
-              isLead ? text('Search leads', 'بحث الليدز') : text('Search customers', 'بحث العملاء')
+          {records.error && <DataState {...records} retry={records.reload} />}
+          <Select
+            id={`inbox-${kind}`}
+            label={recordLabel}
+            searchable
+            value={selection}
+            disabled={saving || records.loading}
+            placeholder={
+              records.loading
+                ? text('Loading...', 'جاري التحميل...')
+                : isLead
+                  ? text('Select a lead...', 'اختر ليد...')
+                  : text('Select a customer...', 'اختر عميل...')
             }
-            value={search}
-            maxLength={120}
-            disabled={saving}
-            onChange={(event) => {
-              setSearch(event.target.value);
-              setSelection('');
-            }}
-          />
-          <DataState
-            {...records}
-            empty={records.data?.records.length === 0}
-            retry={records.reload}
-          />
-          {records.data && !records.error && records.data.records.length > 0 && (
-            <Select
-              id={`inbox-${kind}`}
-              label={recordLabel}
-              value={selection}
-              disabled={saving}
-              onChange={(event) => setSelection(event.target.value)}
-            >
-              <option value="">
-                {isLead
-                  ? text('Select a lead', 'اختار الليد')
-                  : text('Select a customer', 'اختار العميل')}
-              </option>
-              {records.data.records.map((record) => (
+            onChange={(event) => setSelection(event.target.value)}
+          >
+            <option value="">
+              {records.loading
+                ? text('Loading...', 'جاري التحميل...')
+                : isLead
+                  ? text('Select a lead...', 'اختر ليد...')
+                  : text('Select a customer...', 'اختر عميل...')}
+            </option>
+            {records.data?.records.map((record) => {
+              const meta = [record.phone, record.email].filter(Boolean).join(' · ');
+              return (
                 <option key={record.id} value={record.id}>
                   {record.fullName} · {prefix}-{record.id}
+                  {meta ? ` (${meta})` : ''}
                 </option>
-              ))}
-            </Select>
+              );
+            })}
+          </Select>
+
+          {records.data && records.data.records.length === 0 && (
+            <p className="text-xs text-gray-500 dark:text-gray-400">
+              {isLead
+                ? text('No registered leads found.', 'لا يوجد ليدز مسجلين.')
+                : text('No registered customers found.', 'لا يوجد عملاء مسجلين.')}
+            </p>
           )}
-          <div className="flex flex-wrap gap-2">
-            <Button size="sm" type="submit" loading={saving} disabled={!selection || records.error}>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <Button
+              size="sm"
+              type="submit"
+              loading={saving}
+              disabled={!selection || Boolean(records.error) || records.loading}
+            >
               {text('Save link', 'حفظ الربط')}
+            </Button>
+            <Button
+              size="sm"
+              type="button"
+              variant="outline"
+              disabled={saving}
+              onClick={() => {
+                setEditing(false);
+                setSelection(recordId ?? '');
+                setError('');
+              }}
+            >
+              {text('Cancel', 'إلغاء')}
             </Button>
             {!isLead && previousId && (
               <Button
@@ -190,6 +209,7 @@ export function InboxCrmLink({
           </div>
         </form>
       )}
+
       {error && (
         <p role="alert" className="text-sm text-rose-700 dark:text-rose-400">
           {error}

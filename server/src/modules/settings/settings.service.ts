@@ -1,7 +1,7 @@
 import { isUploadedBrandAsset, readBrandAsset } from './brand-assets.service.js';
 import type { RowDataPacket } from 'mysql2/promise';
 import { z } from 'zod';
-import { realpath } from 'node:fs/promises';
+import { stat } from 'node:fs/promises';
 import path from 'node:path';
 import type {
   ProjectSettings,
@@ -26,6 +26,13 @@ export const settingsInput = z
       .string()
       .regex(/^[A-Z]{3}$/)
       .refine((code) => Intl.supportedValuesOf('currency').includes(code)),
+    defaultDisplayCurrency: z
+      .string()
+      .regex(/^[A-Z]{3}$/)
+      .refine((code) => Intl.supportedValuesOf('currency').includes(code))
+      .optional(),
+    defaultLanguage: z.enum(['en', 'ar']).default('en'),
+    defaultTheme: z.enum(['light', 'dark']).default('light'),
     version: z.number().int().nonnegative(),
   })
   .strict();
@@ -36,6 +43,9 @@ interface SettingsRow extends RowDataPacket {
   logo_url: string;
   favicon_url: string;
   base_currency: string;
+  default_display_currency?: string;
+  default_language?: string;
+  default_theme?: string;
   version: number;
 }
 
@@ -49,6 +59,9 @@ export async function readSettings(): Promise<ProjectSettings> {
     logoUrl: row.logo_url,
     faviconUrl: row.favicon_url,
     baseCurrency: row.base_currency,
+    defaultDisplayCurrency: row.default_display_currency || row.base_currency || 'USD',
+    defaultLanguage: row.default_language === 'ar' ? 'ar' : 'en',
+    defaultTheme: row.default_theme === 'dark' ? 'dark' : 'light',
     version: row.version,
   };
 }
@@ -75,7 +88,7 @@ export async function saveSettings(
   input: ProjectSettings,
   actorId: string,
 ): Promise<ProjectSettings> {
-  const publicRoot = await realpath('public');
+  const publicRoot = path.resolve('public');
   for (const [kind, asset] of [
     ['logo', input.logoUrl],
     ['favicon', input.faviconUrl],
@@ -86,19 +99,27 @@ export async function saveSettings(
       });
       continue;
     }
-    const resolved = await realpath(path.join(publicRoot, asset.slice(1))).catch(() => null);
-    if (!resolved || !resolved.startsWith(publicRoot + path.sep))
+    const target = path.resolve(publicRoot, '.' + asset);
+    const rel = path.relative(publicRoot, target);
+    if (rel.startsWith('..') || path.isAbsolute(rel)) throw new HttpError(400, 'INVALID_INPUT');
+    try {
+      await stat(target);
+    } catch {
       throw new HttpError(400, 'INVALID_INPUT');
+    }
   }
   await transaction(async (connection) => {
     const [result] = await connection.execute(
-      'UPDATE project_settings SET project_name = ?, primary_color = ?, logo_url = ?, favicon_url = ?, base_currency = ?, version = version + 1 WHERE id = 1 AND version = ?',
+      'UPDATE project_settings SET project_name = ?, primary_color = ?, logo_url = ?, favicon_url = ?, base_currency = ?, default_display_currency = ?, default_language = ?, default_theme = ?, version = version + 1 WHERE id = 1 AND version = ?',
       [
         input.projectName,
         input.primaryColor,
         input.logoUrl,
         input.faviconUrl,
         input.baseCurrency,
+        input.defaultDisplayCurrency ?? input.baseCurrency,
+        input.defaultLanguage ?? 'en',
+        input.defaultTheme ?? 'light',
         input.version,
       ],
     );
@@ -107,6 +128,11 @@ export async function saveSettings(
     await connection.execute('INSERT IGNORE INTO project_currencies (code) VALUES (?)', [
       input.baseCurrency,
     ]);
+    if (input.defaultDisplayCurrency) {
+      await connection.execute('INSERT IGNORE INTO project_currencies (code) VALUES (?)', [
+        input.defaultDisplayCurrency,
+      ]);
+    }
     await connection.execute(
       "INSERT INTO audit_events (actor_id, action, entity_type, entity_id) VALUES (?, 'settings.updated', 'project_settings', '1')",
       [actorId],

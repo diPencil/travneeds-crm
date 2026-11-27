@@ -3,6 +3,7 @@ import { ArrowLeft, Info } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import type { FinanceSource } from '../../../shared/finance/finance.contracts';
 import { Button } from '../../components/ui/Button';
+import { Pagination } from '../../components/ui/Pagination';
 import { useFinanceCopy } from './finance.copy';
 
 export function FinanceHeading({
@@ -73,28 +74,21 @@ export function FinancePagination({
   pageSize,
   total,
   onPage,
+  onPageSize,
 }: {
   page: number;
   pageSize: number;
   total: number;
   onPage: (page: string) => void;
+  onPageSize?: (size: number) => void;
 }) {
-  const { copy } = useFinanceCopy();
   return (
-    <div className="flex items-center justify-between gap-4 mt-6">
-      <Button variant="outline" disabled={page <= 1} onClick={() => onPage(String(page - 1))}>
-        {copy.previous}
-      </Button>
-      <p className="text-sm text-gray-500">
-        {page} / {Math.max(1, Math.ceil(total / pageSize))} · {total} {copy.entries}
-      </p>
-      <Button
-        variant="outline"
-        disabled={page * pageSize >= total}
-        onClick={() => onPage(String(page + 1))}
-      >
-        {copy.next}
-      </Button>
-    </div>
+    <Pagination
+      page={page}
+      pageSize={pageSize}
+      total={total}
+      onPage={(next) => onPage(String(next))}
+      onPageSize={onPageSize}
+    />
   );
 }

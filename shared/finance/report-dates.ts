@@ -1,5 +1,8 @@
-export type ReportPeriod = 'week' | 'month' | 'quarter' | 'year';
+export type ReportPeriod = 'week' | 'month' | 'quarter' | 'year' | 'all';
 export function reportDateRange(period: ReportPeriod, now = new Date()) {
+  if (period === 'all') {
+    return { from: '', to: '' };
+  }
   const year = now.getUTCFullYear();
   const month = now.getUTCMonth();
   const day = now.getUTCDate();

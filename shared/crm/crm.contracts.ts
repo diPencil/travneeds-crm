@@ -27,6 +27,7 @@ export const supplierStatuses = ['Active', 'Inactive'] as const;
 
 export interface CrmRecord {
   id: string;
+  referenceCode?: string;
   fullName: string;
   email: string | null;
   phone: string | null;
@@ -42,6 +43,7 @@ export interface CrmRecord {
   nextFollowUpAt?: string | null;
   bookingCount?: number;
   convertedCustomerId?: string | null;
+  convertedCustomerReference?: string | null;
   nationality?: string | null;
   category?: string;
   contactName?: string | null;
@@ -52,6 +54,7 @@ export interface CrmRecord {
   createdAt: string;
   updatedAt: string;
   archivedAt: string | null;
+  balances?: { currency: string; available: string }[];
 }
 export interface CrmDirectory {
   records: CrmRecord[];

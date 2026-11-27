@@ -3,28 +3,49 @@ import { z } from 'zod';
 import { bookingStatuses } from '../../../../shared/bookings/booking.contracts.js';
 import { requireCsrf, requireSession } from '../auth/auth.middleware.js';
 import { bookingCandidates, listBookings, readBooking } from './bookings.repository.js';
-import { createBooking, setBookingStatus } from './bookings.service.js';
+import {
+  createBooking,
+  createCatalogueBooking,
+  setBookingStatus,
+  settleBookingCancellation,
+} from './bookings.service.js';
+import { cancelBookingSettlementInput } from '../finance/payment.validation.js';
 
 const idInput = z.string().regex(/^[1-9]\d{0,18}$/);
+const optionalIdInput = z.union([z.literal(''), idInput]);
 const version = z.number().int().positive();
 const status = z.enum(bookingStatuses);
+const optionalStatus = z.union([z.literal(''), status]);
 const search = z.string().trim().max(120).default('');
+const amount = z.string().regex(/^(0|[1-9]\d{0,15})(\.\d{1,2})?$/);
 export const bookingsRouter = Router();
 bookingsRouter.use(requireSession);
 bookingsRouter.get('/', async (request, response) => {
   const query = z
     .object({
       search,
-      status: status.optional(),
-      customerId: idInput.optional(),
+      status: optionalStatus.optional().transform((val) => val || undefined),
+      customerId: optionalIdInput.optional().transform((val) => val || undefined),
       page: z.coerce.number().int().min(1).max(10000).default(1),
+      pageSize: z.coerce.number().int().min(1).max(100).default(50),
+      sortKey: z.string().max(50).optional(),
+      sortDirection: z.enum(['asc', 'desc']).optional(),
+      exportAll: z
+        .union([z.enum(['true', 'false']), z.literal('')])
+        .transform((val) => val === 'true')
+        .optional()
+        .default(false),
     })
-    .strict()
     .parse(request.query);
   response.json(await listBookings(response.locals.session.user, query));
 });
 bookingsRouter.get('/candidates', async (request, response) => {
-  const query = z.object({ search, customerId: idInput.optional() }).strict().parse(request.query);
+  const query = z
+    .object({
+      search,
+      customerId: optionalIdInput.optional().transform((val) => val || undefined),
+    })
+    .parse(request.query);
   response.json({
     quotations: await bookingCandidates(
       response.locals.session.user,
@@ -47,10 +68,37 @@ bookingsRouter.get('/:id', async (request, response) => {
 });
 bookingsRouter.post('/', requireCsrf, async (request, response) => {
   const input = z
-    .object({ quotationId: idInput, quotationVersion: version, requestKey: z.uuid() })
+    .object({
+      quotationId: idInput,
+      quotationVersion: version,
+      requestKey: z.uuid(),
+      confirmImmediately: z.boolean().default(false),
+    })
     .strict()
     .parse(request.body);
   response.status(201).json(await createBooking(response.locals.session.user, input));
+});
+bookingsRouter.post('/catalogue', requireCsrf, async (request, response) => {
+  const input = z
+    .object({
+      catalogueEntryId: z.uuid(),
+      customerId: idInput,
+      startDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+      endDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+      adults: z.number().int().min(1).max(60),
+      children: z.number().int().min(0).max(60).default(0),
+      infants: z.number().int().min(0).max(60).default(0),
+      agentId: z.string().uuid(),
+      currency: z.string().regex(/^[A-Z]{3}$/),
+      totalAmount: amount,
+      supplierCostAmount: amount.nullable(),
+      notes: z.string().trim().max(2000).default(''),
+      confirmImmediately: z.boolean().default(false),
+      requestKey: z.uuid(),
+    })
+    .strict()
+    .parse(request.body);
+  response.status(201).json(await createCatalogueBooking(response.locals.session.user, input));
 });
 bookingsRouter.patch('/:id/status', requireCsrf, async (request, response) => {
   const input = z.object({ version, status }).strict().parse(request.body);
@@ -60,6 +108,17 @@ bookingsRouter.patch('/:id/status', requireCsrf, async (request, response) => {
       idInput.parse(request.params.id),
       input.version,
       input.status,
+    ),
+  );
+});
+
+bookingsRouter.post('/:id/cancel-settlement', requireCsrf, async (request, response) => {
+  const input = cancelBookingSettlementInput.parse(request.body);
+  response.json(
+    await settleBookingCancellation(
+      response.locals.session.user,
+      idInput.parse(request.params.id),
+      input,
     ),
   );
 });

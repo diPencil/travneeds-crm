@@ -240,6 +240,14 @@ Label 14px medium، ورسالة الخطأ 14px red-600 أو red-400. المس�
 
 زر MoreHorizontal وقائمة عبر portal إلى body. القائمة تتموضع وفق حدود الشاشة والاتجاه ويمكن فتحها لأعلى عند نقص المساحة. تُغلق بالنقر خارجها أو scroll/resize، مع استثناء تمرير القائمة نفسها. Props تشمل actions بأيقونة وعنوان وonClick وvariant default/danger وhidden. انقل إجراءات كل موديول إلى هذا المكوّن بدل تكرار القوائم.
 
+### Pagination & usePagination
+
+مكوّن ترقيم الصفحات المشترك `Pagination` تحت `src/components/ui/Pagination.tsx` وهوك الترقيم `usePagination` تحت `src/hooks/usePagination.ts`:
+- **التصميم والهوية:** الزر النشط يتبع اللون الأساسي للنظام `bg-blue-600 text-white font-bold rounded-xl shadow-sm shadow-blue-500/20` في الوضعين الفاتح والداكن، والأزرار غير النشطة وأزرار السابق والتالي تستخدم `rounded-xl border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 hover:border-blue-500 hover:text-blue-600`.
+- **عرض العداد:** عند الصفر يعرض النص النظيف `عرض 0 من 0` / `Showing 0 of 0`، وعند وجود عناصر يعرض النطاق الفعلي `Showing from-to of total`.
+- **الدمج مع الجداول (Card Footer):** خيار `cardFooter: true` يدمج شريط الترقيم بسلاسة كذيل للجدول داخل كارت الجدول مباشرة (`px-6 py-4 border-t border-gray-100 dark:border-gray-800 bg-white dark:bg-gray-900 rounded-b-3xl`) دون ترك فراغ أو خطوط منفصلة طافية في خلفية الصفحة.
+- **تغطية الجداول:** مدمج في كافة جداول الـ CRM (العملاء، العملاء المحتملين، الموردين)، وجداول إدارة المستخدمين والدعوات والصلاحيات (`UsersPage`, `InvitationsPage`, `RolesPage`)، ومصفوفة صلاحيات البوابة (`PortalPermissionMatrixView`)، وجداول بوابة عملاء الشركات (عروض الأسعار، الفواتير، الحجوزات، والمستندات).
+
 ### StatusBadge
 
 `inline-flex rounded-full px-2 py-0.5 text-[10px] font-bold` مع عزل bidi.

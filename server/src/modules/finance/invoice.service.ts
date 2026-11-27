@@ -1,11 +1,13 @@
 import { createHash } from 'node:crypto';
-import type { RowDataPacket } from 'mysql2/promise';
+import type { ResultSetHeader, RowDataPacket } from 'mysql2/promise';
 import type { z } from 'zod';
+import { generateReferenceCode } from '../../../../shared/reference/reference-codes.js';
 import { calculateInvoice } from '../../../../shared/finance/invoice-calculation.js';
-import { transaction } from '../../database/pool.js';
+import { pool, transaction } from '../../database/pool.js';
 import { HttpError } from '../../http/errors.js';
 import { writeAuditEvent } from '../audit/audit.repository.js';
 import { createInvoiceInput, updateInvoiceInput } from './invoice.validation.js';
+import type { createSupplierInvoiceInput } from './payment.validation.js';
 import * as repository from './invoice.repository.js';
 
 export async function createInvoice(input: z.infer<typeof createInvoiceInput>, actorId: string) {
@@ -17,12 +19,14 @@ export async function createInvoice(input: z.infer<typeof createInvoiceInput>, a
       'SELECT project_name,logo_url FROM project_settings WHERE id=1',
     );
     if (!settings[0]) throw new HttpError(503, 'SETTINGS_UNAVAILABLE');
+    const referenceCode = generateReferenceCode('INV');
     await connection.execute(
-      `INSERT INTO finance_invoices (request_key,request_digest,party,bill_to,kind,status,currency,amount,issuer_name,issuer_logo,created_by)
-      VALUES (?,?,'customer',?,'standard','draft',?,?,?,?,?) ON DUPLICATE KEY UPDATE id=LAST_INSERT_ID(id)`,
+      `INSERT INTO finance_invoices (request_key,request_digest,reference_code,party,bill_to,kind,status,currency,amount,issuer_name,issuer_logo,created_by)
+      VALUES (?,?,?,'customer',?,'standard','draft',?,?,?,?,?) ON DUPLICATE KEY UPDATE id=LAST_INSERT_ID(id)`,
       [
         input.requestKey,
         digest,
+        referenceCode,
         input.billTo,
         input.currency,
         totals.total,
@@ -102,4 +106,125 @@ export async function issueInvoice(id: string, version: number, actorId: string)
     });
   });
   return { invoice: await repository.readInvoiceDocument(id) };
+}
+
+export async function createSupplierInvoice(
+  input: z.infer<typeof createSupplierInvoiceInput>,
+  actorId: string,
+  roles: string[],
+) {
+  if (!roles.includes('admin')) {
+    // Check permission
+    const [perm] = await pool.execute<RowDataPacket[]>(
+      "SELECT status FROM system_role_permissions WHERE module_id='finance' AND action_id='supplier_invoice.record'",
+    );
+    if (perm[0]?.status === 'not_granted') throw new HttpError(403, 'FORBIDDEN');
+  }
+
+  return await transaction(async (connection) => {
+    // 1. Verify supplier exists
+    const [suppliers] = await connection.execute<RowDataPacket[]>(
+      'SELECT id, full_name, archived_at FROM suppliers WHERE id = ? FOR UPDATE',
+      [input.supplierId],
+    );
+    if (!suppliers[0]) throw new HttpError(404, 'SUPPLIER_NOT_FOUND');
+    if (suppliers[0].archived_at) throw new HttpError(400, 'SUPPLIER_ARCHIVED');
+    const supplierName = suppliers[0].full_name as string;
+
+    // 2. If bookingId is provided, verify booking exists and matches currency
+    let bookingId: string | null = null;
+    if (input.bookingId && input.bookingId.trim()) {
+      const [bookings] = await connection.execute<RowDataPacket[]>(
+        'SELECT id, currency FROM finance_booking_accounts WHERE id = ?',
+        [input.bookingId],
+      );
+      if (!bookings[0]) throw new HttpError(404, 'BOOKING_NOT_FOUND');
+      if (bookings[0].currency !== input.currency) throw new HttpError(400, 'CURRENCY_MISMATCH');
+      bookingId = String(bookings[0].id);
+
+      // Link supplier to booking if not already linked
+      await connection.execute(
+        'INSERT IGNORE INTO finance_booking_suppliers (booking_id, supplier_id) VALUES (?, ?)',
+        [bookingId, input.supplierId],
+      );
+    }
+
+    const referenceCode = generateReferenceCode('INV');
+    const status = input.status || 'issued';
+    const issuedOn = input.issuedOn || new Date().toISOString().slice(0, 10);
+    const dueOn = input.dueOn || null;
+
+    // Insert into finance_invoices
+    const [result] = await connection.execute<ResultSetHeader>(
+      `INSERT INTO finance_invoices (
+        request_key, reference_code, invoice_number, party, supplier_id, booking_id,
+        bill_to, kind, status, currency, amount, issued_on, due_on, notes, attachment_url, created_by
+      ) VALUES (?, ?, ?, 'supplier', ?, ?, ?, 'supplier', ?, ?, ?, ?, ?, ?, ?, ?)`,
+      [
+        input.requestKey,
+        referenceCode,
+        input.invoiceNumber,
+        input.supplierId,
+        bookingId,
+        supplierName,
+        status,
+        input.currency,
+        input.amount,
+        issuedOn,
+        dueOn,
+        input.notes || null,
+        input.attachmentUrl || null,
+        actorId,
+      ],
+    );
+
+    const invoiceId = String(result.insertId);
+
+    await writeAuditEvent(connection, {
+      actorId,
+      action: 'finance.supplier_invoice_created',
+      entityType: 'invoice',
+      entityId: invoiceId,
+      module: 'finance',
+      details: `Created supplier invoice ${input.invoiceNumber} for supplier ${supplierName} (${input.amount} ${input.currency})`,
+    });
+
+    return { id: invoiceId };
+  });
+}
+
+export async function approveSupplierInvoice(invoiceId: string, actorId: string, roles: string[]) {
+  if (!roles.includes('admin')) {
+    const [perm] = await pool.execute<RowDataPacket[]>(
+      "SELECT status FROM system_role_permissions WHERE module_id='finance' AND action_id='supplier_invoice.approve'",
+    );
+    if (perm[0]?.status === 'not_granted') throw new HttpError(403, 'FORBIDDEN');
+    if (perm[0]?.status === 'admin_only' && !roles.includes('admin'))
+      throw new HttpError(403, 'FORBIDDEN');
+  }
+
+  return await transaction(async (connection) => {
+    const [rows] = await connection.execute<RowDataPacket[]>(
+      "SELECT id, status, invoice_number FROM finance_invoices WHERE id=? AND party='supplier' FOR UPDATE",
+      [invoiceId],
+    );
+    if (!rows[0]) throw new HttpError(404, 'INVOICE_NOT_FOUND');
+    if (rows[0].status === 'issued') return { id: invoiceId, status: 'issued' };
+    if (rows[0].status !== 'draft') throw new HttpError(409, 'INVOICE_IMMUTABLE');
+
+    await connection.execute(
+      "UPDATE finance_invoices SET status='issued', issued_on=COALESCE(issued_on, CURRENT_DATE()) WHERE id=?",
+      [invoiceId],
+    );
+
+    await writeAuditEvent(connection, {
+      actorId,
+      action: 'finance.supplier_invoice_approved',
+      entityType: 'invoice',
+      entityId: invoiceId,
+      module: 'finance',
+    });
+
+    return { id: invoiceId, status: 'issued' };
+  });
 }
