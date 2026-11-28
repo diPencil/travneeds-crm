@@ -33,6 +33,12 @@ export const settingsInput = z
       .optional(),
     defaultLanguage: z.enum(['en', 'ar']).default('en'),
     defaultTheme: z.enum(['light', 'dark']).default('light'),
+    invoiceCompanyName: z.string().trim().max(150).optional(),
+    invoiceAddress: z.string().trim().max(500).optional(),
+    invoicePhone: z.string().trim().max(100).optional(),
+    invoiceEmail: z.union([z.literal(''), z.string().trim().email().max(255)]).optional(),
+    invoiceFooter: z.string().trim().max(500).optional(),
+    invoiceFooterRight: z.string().trim().max(500).optional(),
     version: z.number().int().nonnegative(),
   })
   .strict();
@@ -46,6 +52,12 @@ interface SettingsRow extends RowDataPacket {
   default_display_currency?: string;
   default_language?: string;
   default_theme?: string;
+  invoice_company_name?: string;
+  invoice_address?: string;
+  invoice_phone?: string;
+  invoice_email?: string;
+  invoice_footer?: string;
+  invoice_footer_right?: string;
   version: number;
 }
 
@@ -62,6 +74,12 @@ export async function readSettings(): Promise<ProjectSettings> {
     defaultDisplayCurrency: row.default_display_currency || row.base_currency || 'USD',
     defaultLanguage: row.default_language === 'ar' ? 'ar' : 'en',
     defaultTheme: row.default_theme === 'dark' ? 'dark' : 'light',
+    invoiceCompanyName: row.invoice_company_name ?? row.project_name,
+    invoiceAddress: row.invoice_address ?? '',
+    invoicePhone: row.invoice_phone ?? '',
+    invoiceEmail: row.invoice_email ?? '',
+    invoiceFooter: row.invoice_footer ?? row.project_name,
+    invoiceFooterRight: row.invoice_footer_right ?? 'All amounts are in {currency}',
     version: row.version,
   };
 }
@@ -110,7 +128,7 @@ export async function saveSettings(
   }
   await transaction(async (connection) => {
     const [result] = await connection.execute(
-      'UPDATE project_settings SET project_name = ?, primary_color = ?, logo_url = ?, favicon_url = ?, base_currency = ?, default_display_currency = ?, default_language = ?, default_theme = ?, version = version + 1 WHERE id = 1 AND version = ?',
+      'UPDATE project_settings SET project_name = ?, primary_color = ?, logo_url = ?, favicon_url = ?, base_currency = ?, default_display_currency = ?, default_language = ?, default_theme = ?, invoice_company_name = COALESCE(?, invoice_company_name), invoice_address = COALESCE(?, invoice_address), invoice_phone = COALESCE(?, invoice_phone), invoice_email = COALESCE(?, invoice_email), invoice_footer = COALESCE(?, invoice_footer), invoice_footer_right = COALESCE(?, invoice_footer_right), version = version + 1 WHERE id = 1 AND version = ?',
       [
         input.projectName,
         input.primaryColor,
@@ -120,6 +138,12 @@ export async function saveSettings(
         input.defaultDisplayCurrency ?? input.baseCurrency,
         input.defaultLanguage ?? 'en',
         input.defaultTheme ?? 'light',
+        input.invoiceCompanyName ?? null,
+        input.invoiceAddress ?? null,
+        input.invoicePhone ?? null,
+        input.invoiceEmail ?? null,
+        input.invoiceFooter ?? null,
+        input.invoiceFooterRight ?? null,
         input.version,
       ],
     );

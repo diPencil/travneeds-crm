@@ -72,7 +72,7 @@ Manual customer invoices now work without Trips: editable versioned drafts, item
 
 ## Travel and communications
 
-Travel Catalogue has database-backed Destinations, Multi Day Categories, Hotels, Rooms, Meals, Amenities and Travel Add-ons. Destination/category records adapt bilingual names and descriptions, slugs, cover images, ordering and active state from the source catalogue. A selected hotel prefills its associated records as quotation snapshots. Quotation saves register new manually entered entries for reuse without overwriting existing master records. Settings supports uploaded logo/favicon files and an enabled currency list.
+Travel Operations contains Quotations and Bookings. The separate Catalogue group contains four trip directories, Hotels, Rooms, Meals, Amenities, Destinations and Travel Add-ons. Each directory has an independent add page and record detail route. Multi-Day Tours uses the existing multi-day category records and legacy URLs. Destination/category records adapt bilingual names and descriptions, slugs, cover images, ordering and active state from the source catalogue. A selected hotel prefills its associated records as quotation snapshots. Quotation saves register new manually entered entries for reuse without overwriting existing master records. Settings supports uploaded logo/favicon files and an enabled currency list.
 
 الكوتيشن مرتبط بالعميل وبإصدار محفوظ للرحلة والفندق والغرف والتسعير. واجهة المحتوى تقبل العربي والإنجليزي يدويًا، وتعرض اقتراحات ترجمة قابلة للمراجعة عند تشغيل مزوّد Google Cloud Translation. عرض العميل وملف PDF يستعملان نفس قالب العرض. الرابط محمي برمز قابل للإلغاء وله صلاحية. إنشاء الحجز خطوة صريحة، ويحفظ ارتباطه بنسخة الكوتيشن. الحجز المعلق لا يدخل أرقام المالية قبل التأكيد، والإلغاء يستبعده من التقارير التشغيلية مع حفظ السجل المالي.
 
@@ -97,3 +97,7 @@ Travel Catalogue has database-backed Destinations, Multi Day Categories, Hotels,
 - ميزة استعراض الأدمن كشركة (Admin Preview / Impersonation Mode) بفتح علامة تبويب جديدة بدون المساس بجلسة الأدمن أو إغلاقها، مع ظهور شريط تحذيري علوي يوضح وضع المعاينة للأدمن.
 - أمان كامل وعزل صارم: تشفير كلمات المرور باستخدام `scrypt-v1`، جلسات كوكي منفصلة `portal_session` مشفرة ومحمية بـ HttpOnly وSameSite Strict، وربط كافة الاستعلامات بـ `customer_id` الخاص بالجلسة حصراً.
 
+
+Direct Catalogue bookings filter by service type and refresh live options when the form is opened or returned to. Room bookings use nights and room quantity, and trips can use traveller pricing. Exact commercial amounts include selected add-ons and carry unknown costs into Finance. The existing catalogue snapshot records the selected relationships and rates without a schema change.
+
+Quotation Details can convert an eligible revision into a booking file. The From Quotation picker lists converted files, and booking creation accepts remaining operational and commercial details while preserving the quotation snapshot.

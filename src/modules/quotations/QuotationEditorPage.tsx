@@ -1,3 +1,4 @@
+import type { CatalogueEntry } from '../../../shared/catalogue/catalogue.contracts';
 import { useEffect, useRef, useState, type Dispatch, type SetStateAction } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import {
@@ -342,6 +343,14 @@ function QuotationEditor({
     };
   }, [dirty, storageKey, content, customerId, step, language]);
   const locked = busy || uploads > 0 || translating;
+  const [addedDestinations, setAddedDestinations] = useState<CatalogueEntry[]>([]);
+  const destinations = [
+    ...options.catalogue.destinations.filter(
+      (entry) => !addedDestinations.some((added) => added.id === entry.id),
+    ),
+    ...addedDestinations,
+  ];
+
   const props: QuotationTabProps = {
     content,
     setContent,
@@ -618,6 +627,10 @@ function QuotationEditor({
                     <QuotationBasicTab
                       {...props}
                       customerId={customerId}
+                      destinations={destinations}
+                      onDestinationSaved={(entry) =>
+                        setAddedDestinations((previous) => [...previous, entry])
+                      }
                       onCustomer={(id) => {
                         setCustomerId(id);
                         setDirty(true);

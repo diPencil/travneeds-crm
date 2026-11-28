@@ -13,6 +13,12 @@ export interface BrandingSettings {
 export interface ProjectSettings extends BrandingSettings {
   baseCurrency: string;
   defaultDisplayCurrency?: string;
+  invoiceCompanyName?: string;
+  invoiceAddress?: string;
+  invoicePhone?: string;
+  invoiceEmail?: string;
+  invoiceFooter?: string;
+  invoiceFooterRight?: string;
   version: number;
 }
 

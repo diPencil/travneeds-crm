@@ -12,10 +12,16 @@ export async function readInvoiceDocument(id: string): Promise<InvoiceDocument> 
     `SELECT
     CAST(i.id AS CHAR) AS id,i.reference_code AS referenceCode,i.legacy_reference AS legacyReference,CAST(i.booking_id AS CHAR) AS bookingId,b.booking_reference AS bookingReference,
     i.invoice_number AS number,i.party,CAST(i.supplier_id AS CHAR) AS supplierId,i.bill_to AS billTo,i.kind,i.status,i.currency,i.amount,
-    i.issued_on AS issuedOn,i.due_on AS dueOn,i.payment_terms AS terms,i.notes,i.document_date AS documentDate,
-    i.customer_email AS customerEmail,i.customer_phone AS customerPhone,i.customer_address AS customerAddress,
-    i.issuer_name AS issuerName,i.issuer_logo AS issuerLogo,i.issuer_address AS issuerAddress,i.issuer_contact AS issuerContact,
-    i.customer_reference AS reference,i.subtotal,i.discount_amount AS discount,i.tax_rate AS taxRate,i.tax_label AS taxLabel,
+    i.issued_on AS issuedOn,i.due_on AS dueOn,i.payment_terms AS terms,i.notes,COALESCE(i.document_date, i.issued_on) AS documentDate,
+    COALESCE(i.customer_email, s.email) AS customerEmail,COALESCE(i.customer_phone, s.phone) AS customerPhone,
+    COALESCE(i.customer_address, NULLIF(CONCAT_WS(', ', NULLIF(s.city, ''), NULLIF(s.country, '')), '')) AS customerAddress,
+    COALESCE(i.issuer_name, NULLIF(ps.invoice_company_name, ''), ps.project_name) AS issuerName,COALESCE(i.issuer_logo, ps.logo_url) AS issuerLogo,
+    COALESCE(NULLIF(i.issuer_address, ''), NULLIF(ps.invoice_address, '')) AS issuerAddress,
+    COALESCE(NULLIF(i.issuer_contact, ''), NULLIF(CONCAT_WS('\n', NULLIF(ps.invoice_phone, ''), NULLIF(ps.invoice_email, '')), '')) AS issuerContact,
+    COALESCE(NULLIF(i.issuer_footer, ''), NULLIF(ps.invoice_footer, ''), NULLIF(ps.invoice_company_name, ''), ps.project_name) AS issuerFooter,
+    COALESCE(NULLIF(i.issuer_footer_right, ''), NULLIF(ps.invoice_footer_right, '')) AS issuerFooterRight,
+    COALESCE(i.customer_reference, s.reference_code) AS reference,
+    COALESCE(i.subtotal, i.amount) AS subtotal,i.discount_amount AS discount,i.tax_rate AS taxRate,i.tax_label AS taxLabel,
     i.tax_amount AS taxAmount,i.version,CAST(c.customer_id AS CHAR) AS customerId,i.attachment_url AS attachmentUrl,
     CAST(COALESCE(p.received, 0) AS CHAR) AS paidAmount,
     CAST(GREATEST(i.amount - COALESCE(p.received, 0), 0) AS CHAR) AS outstandingBalance,
@@ -26,6 +32,8 @@ export async function readInvoiceDocument(id: string): Promise<InvoiceDocument> 
       ELSE 'unpaid'
     END AS paymentStatus
     FROM finance_invoices i
+    LEFT JOIN project_settings ps ON ps.id=1
+    LEFT JOIN suppliers s ON s.id=i.supplier_id
     LEFT JOIN finance_booking_accounts b ON b.id=i.booking_id
     LEFT JOIN finance_invoice_customers c ON c.invoice_id=i.id
     LEFT JOIN (

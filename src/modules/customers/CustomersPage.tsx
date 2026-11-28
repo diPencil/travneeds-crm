@@ -24,7 +24,7 @@ import { useCrmDirectory } from '../crm/useCrmDirectory';
 import { CrmFilters, CrmActions, CrmPagination } from '../crm/CrmListControls';
 import { crmLabel } from '../crm/crm.labels';
 import { PageHeader } from '../../components/ui/PageHeader';
-import { formatCountryName } from '../../components/ui/countries';
+import { NationalityLabel } from '../../components/ui/NationalityLabel';
 import { StatCard } from '../../components/ui/StatCard';
 import { Card } from '../../components/ui/Card';
 import { Button } from '../../components/ui/Button';
@@ -392,7 +392,7 @@ export function CustomersPage({
                     </td>
                     <td>
                       <div className="text-xs font-medium">
-                        {formatCountryName(item.nationality, isRTL)}
+                        <NationalityLabel value={item.nationality} />
                       </div>
                     </td>
                     <td>

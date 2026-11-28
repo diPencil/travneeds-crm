@@ -69,12 +69,20 @@ export function InvoiceDetailsPage() {
                 className="bg-emerald-600 text-white hover:bg-emerald-700"
                 onClick={() =>
                   navigate(
-                    `/finance/record-payment?invoiceId=${invoice.id}${invoice.bookingId ? `&bookingId=${invoice.bookingId}` : ''}`,
+                    invoice.party === 'supplier'
+                      ? '/finance/supplier-invoice'
+                      : `/finance/record-payment?invoiceId=${invoice.id}${invoice.bookingId ? `&bookingId=${invoice.bookingId}` : ''}`,
                   )
                 }
               >
                 <CreditCard size={16} />
-                {isRTL ? 'تسجيل دفعة' : 'Record Payment'}
+                {invoice.party === 'supplier'
+                  ? isRTL
+                    ? 'تسوية المورد'
+                    : 'Settle Supplier'
+                  : isRTL
+                    ? 'تسجيل دفعة'
+                    : 'Record Payment'}
               </Button>
             )}
             {editable && (

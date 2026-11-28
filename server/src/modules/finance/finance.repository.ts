@@ -127,11 +127,25 @@ export async function readFinanceOptions() {
       'UNION SELECT code AS currency FROM project_currencies ' +
       'ORDER BY currency',
   );
+  const [settingsRows] = await pool.query<RowDataPacket[]>(
+    'SELECT project_name, invoice_company_name, invoice_address, invoice_phone, invoice_email, invoice_footer, invoice_footer_right FROM project_settings WHERE id = 1',
+  );
+  const ps = settingsRows[0];
   return {
     agents,
     suppliers,
     customers,
     currencies: currencies.map((row) => String(row.currency)),
+    invoiceDefaults: ps
+      ? {
+          companyName: String(ps.invoice_company_name || ps.project_name || ''),
+          address: String(ps.invoice_address || ''),
+          phone: String(ps.invoice_phone || ''),
+          email: String(ps.invoice_email || ''),
+          footer: String(ps.invoice_footer || ps.invoice_company_name || ps.project_name || ''),
+          footerRight: String(ps.invoice_footer_right || 'All amounts are in {currency}'),
+        }
+      : undefined,
   };
 }
 
@@ -355,7 +369,7 @@ export async function readFinanceBookingDetail(id: string) {
     [id],
   );
   const [rows] = await pool.execute<RowDataPacket[]>(
-    `SELECT r.content_json,r.price_json,r.context_json
+    `SELECT r.content_json,r.price_json,r.context_json,b.quotation_booking_details
     FROM travel_bookings b JOIN quotation_revisions r ON r.quotation_id=b.quotation_id AND r.version=b.quotation_version
     WHERE b.finance_id=?`,
     [id],
@@ -363,15 +377,23 @@ export async function readFinanceBookingDetail(id: string) {
   const snapshot = rows[0];
   if (!snapshot) return { booking: bookings[0], payments, invoices };
   const content = JSON.parse(snapshot.content_json) as QuotationContent;
-  const price = JSON.parse(snapshot.price_json) as QuotationPrice;
+  const price = snapshot.price_json ? (JSON.parse(snapshot.price_json) as QuotationPrice) : null;
   const { customer } = JSON.parse(snapshot.context_json) as Pick<QuotationDocument, 'customer'>;
+  const bookingDetails = snapshot.quotation_booking_details
+    ? (JSON.parse(snapshot.quotation_booking_details) as {
+        baseSellingPrice?: string | null;
+        onRequest?: { name?: { en: string; ar: string }; price: string }[];
+      })
+    : null;
+  const supplements = bookingDetails?.onRequest ?? [];
   const items = [
     {
-      description: (content.title.en || content.title.ar).slice(0, 500),
+      description: (content.title.en || content.title.ar || bookings[0].reference).slice(0, 500),
       quantity: '1',
-      unitPrice: price.travelersTotal,
+      unitPrice:
+        bookingDetails?.baseSellingPrice ?? price?.travelersTotal ?? bookings[0].totalAmount,
     },
-    ...(price.addOnTotal !== '0.00'
+    ...(price && price.addOnTotal !== '0.00'
       ? [
           {
             description: 'Selected trip add-ons / إضافات الرحلة',
@@ -380,7 +402,7 @@ export async function readFinanceBookingDetail(id: string) {
           },
         ]
       : []),
-    ...(price.additionalHotelTotal !== '0.00'
+    ...(price && price.additionalHotelTotal !== '0.00'
       ? [
           {
             description: 'Hotel and rooms / الفندق والغرف',
@@ -389,6 +411,11 @@ export async function readFinanceBookingDetail(id: string) {
           },
         ]
       : []),
+    ...supplements.map(({ name, price }) => ({
+      description: (name?.en || name?.ar || 'On-request service / خدمة حسب الطلب').slice(0, 500),
+      quantity: '1',
+      unitPrice: price,
+    })),
   ];
   return {
     booking: bookings[0],

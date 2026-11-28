@@ -24,7 +24,7 @@ import { DataState } from '../../components/ui/DataState';
 import { AccountDialog } from '../../components/ui/AccountDialog';
 import { ConfirmationModal } from '../../components/ui/ConfirmationModal';
 import { formatDate, formatDateTime } from '../../utils/format';
-import { formatCountryName } from '../../components/ui/countries';
+import { NationalityLabel } from '../../components/ui/NationalityLabel';
 import { useCsvExport } from '../../hooks/useCsvExport';
 import { auditLabel } from '../audit/audit.format';
 import { userLabel } from './user.labels';
@@ -244,7 +244,7 @@ function UserDetails({ detail, reload }: { detail: UserDetail; reload: () => voi
                 )}
                 {fact(
                   isRTL ? 'الجنسية' : 'Nationality',
-                  formatCountryName(personal.nationality, isRTL),
+                  <NationalityLabel value={personal.nationality} />,
                 )}
                 {fact(
                   isRTL ? 'النوع' : 'Gender',

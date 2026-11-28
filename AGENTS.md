@@ -75,6 +75,20 @@ Supplier & Cancellation rules: Direct settlement payments to suppliers reference
 
 Use owner/admin scope for quotation and booking records and preserve one immutable quotation revision per booking. Price in the module currency using exact decimals and exclude pending/cancelled bookings from operational finance reports. Customer chat and downloads require an active share token. Store only the token digest and never include it in logs. External provider configuration stores write-only encrypted secrets. Preserve the distinction between provider acceptance, delivery and uncertain outcomes. OAuth must link existing active staff by verified identity, never create staff or assign roles. See the travel and communications runbook for provider boundaries.
 
+### Quotation status appearance
+
+Use the shared StatusBadge and the quotation status appearance mapping wherever a quotation status is displayed. Match the status KPI icon colors to the badge family in light and dark appearance. Draft uses gray, Ready blue, Shared (stored as sent) purple, Accepted teal, Booked green, Expired orange, and Declined red. Keep the existing storage codes and status transitions.
+
+### Quotation booking files
+
+Conversion creates a single booking file pinned to an immutable quotation revision. It writes no booking, payment or Finance projection. Staff can convert and book their own files and administrators can access all files. Customer electronic acceptance is optional. A declined or expired quote cannot be booked. Complete missing customer, dates and rates at booking time without editing the referenced quotation revision. Incomplete costs remain unknown. Create the booking and Finance projection, link the customer and suppliers, and mark the quotation Booked in one transaction. Preserve idempotent conversion and creation and exclude pending and cancelled bookings from operational revenue.
+
+### Direct bookings from Catalogue
+
+Keep Create Booking → From Catalogue as one form and use current active Catalogue and Settings data. Compute Finance amounts from exact unit rates and quantities. The service unit covers the booking once, traveller units include adults, children and infants, and room units multiply rooms by nights. Apply a room’s configured per-room capacity when present. Global add-ons can supplement any eligible service. Hotel-linked add-ons require the corresponding hotel. The selected meal is a lodging relationship in the current catalogue contract.
+
+Staff can enter missing rates and create pending bookings assigned to themselves. Administrators can override stored rates and supplier defaults, assign an active agent or confirm immediately. Use one enabled currency per booking and explicitly reprice amounts from a different currency. An unknown line cost makes aggregate cost and profit unknown. Persist the resolved catalogue snapshot, Finance amounts, supplier link and audit event in the same transaction. Preserve request idempotency.
+
 ## Export, Download and Print infrastructure
 
 All modules support real database exports, downloads, and print previews that respect active search, filters, sorting, selected currency, and authorization boundaries:

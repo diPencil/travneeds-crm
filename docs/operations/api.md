@@ -52,7 +52,8 @@ See [Finance API](finance-api.md) for the administrator-only booking, invoice an
 
 See [travel and communications](travel-communications.md) for API routes, provider setup, delivery semantics and data boundaries.
 
-- `POST /api/bookings/catalogue` (Session, Origin, CSRF): Creates a direct booking from a service catalogue entry (`booking_source = 'catalogue'`), saving an immutable `catalogue_snapshot`, a `finance_booking_accounts` projection (with nullable `supplier_cost_total` when cost is unknown), and an audit event in one transaction. Administrators can pass `confirmImmediately: true` to create the booking directly as `confirmed` (`is_reporting = TRUE`).
+- `GET /api/bookings/catalogue/options` requires a staff session and returns active services of all ten kinds, hotel option links, active suppliers, enabled currencies and the booking default currency.
+- `POST /api/bookings/catalogue` requires a staff session, Origin and CSRF validation. Structured `pricing` takes the entry version, basis (`service`, `traveller` or `room-night`), room count, relationships and versioned add-ons with quantities and optional unit overrides. Omitted rates use eligible Catalogue amounts and totals are computed server-side. Legacy total-only requests remain accepted under the same currency and role checks. Confirmed bookings enter Finance reports. Pending bookings remain outside operational revenue. Changed payloads or a different actor using the same request key receive 409.
 
 ## Corporate Client Portal API
 
@@ -81,3 +82,13 @@ Corporate clients access a dedicated, security-isolated workspace under `/portal
 | POST | /api/crm/customers/:id/portal/disable | Admin, Origin, CSRF | Disables portal access and revokes all active customer portal sessions immediately |
 | POST | /api/crm/customers/:id/portal/reset-password | Admin, Origin, CSRF | Resets portal password to newly generated secure string and revokes prior sessions |
 
+
+## Catalogue record details
+
+- `GET /api/catalogue/:kind/:id/details` requires a staff session. It returns the existing entry, named related catalogue records with active status, and an optional supplier name. Invalid identifiers or kinds are rejected, and a missing or wrong-kind record returns 404. Media continues to use the authenticated quotation-media endpoint.
+- Catalogue CRUD accepts `one-day-tours`, `shore-excursions` and `nile-cruises` in addition to the original kinds. The Multi-Day Tours screen uses the existing `multi-day-categories` API kind. Tour records can store an optional destination, cover image, currency, price and cost. Writes retain the existing session, Origin, CSRF and active-state rules.
+
+## Quotation to booking
+
+- `GET /api/bookings/quotation/:id/file` reads the conversion state using owner/admin scope. `POST` on the same route accepts `quotationVersion`, requires Origin and CSRF, and returns the pinned revision. Repeated conversions reuse the original record.
+- `GET /api/bookings/candidates` lists unconsumed accessible conversion records. `POST /api/bookings` requires a matching converted revision and accepts optional booking-only `completion` with customer ID, dates, notes and explicit missing prices and costs. No electronic acceptance is required. Only administrators can create confirmed bookings directly. Creation updates the quote status and Finance projection in the same transaction.

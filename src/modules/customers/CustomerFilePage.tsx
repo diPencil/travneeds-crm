@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import { Briefcase, FileText, Mail, MessageSquare, Pencil, Plus, Building2 } from 'lucide-react';
 import { Link, useParams, useSearchParams } from 'react-router-dom';
 import { useAuth } from '../auth/useAuth';
@@ -20,7 +20,7 @@ import { formatDate, formatNumber } from '../../utils/format';
 import { crmLabel } from '../crm/crm.labels';
 import { useQuotationText } from '../quotations/quotation.labels';
 import { CustomerFileHistory } from './CustomerFileHistory';
-import { formatCountryName } from '../../components/ui/countries';
+import { NationalityLabel } from '../../components/ui/NationalityLabel';
 import { SendMessageModal } from '../crm/SendMessageModal';
 
 const sections = {
@@ -67,11 +67,16 @@ export function CustomerFilePage() {
       : 1;
   const linkStyle =
     'inline-flex items-center gap-2 rounded-xl bg-white/15 px-4 py-2 text-sm font-semibold text-white hover:bg-white/25 focus-visible:outline focus-visible:outline-2 focus-visible:outline-white';
-  const facts = [
+  const isCorporateWithPortal =
+    customer.type === 'Corporate' && Boolean(user?.roles.includes('admin'));
+  const facts: [string, ReactNode][] = [
     [text('Email', 'البريد الإلكتروني'), customer.email],
     [text('Phone', 'الهاتف'), customer.phone],
     [text('Company', 'الشركة'), customer.company],
-    [text('Nationality', 'الجنسية'), formatCountryName(customer.nationality, isRTL)],
+    [
+      text('Nationality', 'الجنسية'),
+      <NationalityLabel key="nationality" value={customer.nationality} />,
+    ],
     [text('Account owner', 'المسؤول'), customer.assignedName],
     [text('Added on', 'تاريخ الإضافة'), formatDate(customer.createdAt, { locale })],
   ];
@@ -144,69 +149,88 @@ export function CustomerFilePage() {
         />
       </div>
 
-      <Card className="rounded-3xl border-0 shadow-sm">
-        <CardContent className="space-y-5 p-5 sm:p-6">
-          <div className="flex flex-wrap items-center gap-2">
-            <h2 className="me-2 text-lg font-bold">{text('Customer profile', 'بيانات العميل')}</h2>
-            <StatusBadge variant="blue">{crmLabel(customer.type, isRTL)}</StatusBadge>
-            <StatusBadge variant={customer.status === 'Suspended' ? 'rose' : 'emerald'}>
-              {crmLabel(customer.status, isRTL)}
-            </StatusBadge>
-            {customer.archivedAt && (
-              <StatusBadge variant="gray">{text('Archived', 'مؤرشف')}</StatusBadge>
-            )}
-          </div>
-          <dl className="grid gap-x-8 gap-y-4 sm:grid-cols-2 xl:grid-cols-3">
-            {facts.map(([label, value]) => (
-              <div key={label} className="min-w-0">
-                <dt className="text-sm text-slate-500 dark:text-slate-400">{label}</dt>
-                <dd className="break-words font-semibold">
-                  <bdi>{value || '—'}</bdi>
-                </dd>
-              </div>
-            ))}
-          </dl>
-          {customer.notes && (
-            <div className="border-t border-slate-100 pt-4 dark:border-slate-800">
-              <h3 className="mb-1 text-sm font-semibold">{text('Notes', 'الملاحظات')}</h3>
-              <p className="whitespace-pre-wrap break-words text-sm" dir="auto">
-                {customer.notes}
-              </p>
-            </div>
-          )}
-          {finance !== null && (
-            <div className="flex flex-wrap items-center gap-2 border-t border-slate-100 pt-4 dark:border-slate-800">
-              <Link
-                className="me-2 text-sm font-semibold text-blue-700 hover:underline dark:text-blue-300"
-                to={`${url}?section=payments`}
-              >
-                {text('Verified net receipts', 'صافي المقبوضات المؤكدة')}
-              </Link>
-              {finance.length === 0 && (
-                <span className="text-sm text-slate-500 dark:text-slate-400">
-                  {text('No verified payments recorded.', 'لا توجد مدفوعات مؤكدة مسجلة.')}
-                </span>
-              )}
-              {finance.map(({ currency, netReceived }) => (
-                <StatusBadge key={currency} variant="emerald">
-                  <bdi>
-                    {formatFinanceMoney(netReceived, currency, getIntlLocale(locale))} · {currency}
-                  </bdi>
+      <div
+        className={
+          isCorporateWithPortal
+            ? 'grid grid-cols-1 gap-6 lg:grid-cols-2 lg:items-stretch'
+            : undefined
+        }
+      >
+        <Card className="flex h-full flex-col rounded-3xl border-0 shadow-sm">
+          <CardContent className="flex flex-1 flex-col justify-between space-y-5 p-5 sm:p-6">
+            <div className="space-y-5">
+              <div className="flex flex-wrap items-center gap-2">
+                <h2 className="me-2 text-lg font-bold">
+                  {text('Customer profile', 'بيانات العميل')}
+                </h2>
+                <StatusBadge variant="blue">{crmLabel(customer.type, isRTL)}</StatusBadge>
+                <StatusBadge variant={customer.status === 'Suspended' ? 'rose' : 'emerald'}>
+                  {crmLabel(customer.status, isRTL)}
                 </StatusBadge>
-              ))}
+                {customer.archivedAt && (
+                  <StatusBadge variant="gray">{text('Archived', 'مؤرشف')}</StatusBadge>
+                )}
+              </div>
+              <dl
+                className={
+                  isCorporateWithPortal
+                    ? 'grid gap-x-6 gap-y-4 sm:grid-cols-2'
+                    : 'grid gap-x-8 gap-y-4 sm:grid-cols-2 xl:grid-cols-3'
+                }
+              >
+                {facts.map(([label, value]) => (
+                  <div key={label} className="min-w-0">
+                    <dt className="text-sm text-slate-500 dark:text-slate-400">{label}</dt>
+                    <dd className="break-words font-semibold">
+                      <bdi>{value || '—'}</bdi>
+                    </dd>
+                  </div>
+                ))}
+              </dl>
+              {customer.notes && (
+                <div className="border-t border-slate-100 pt-4 dark:border-slate-800">
+                  <h3 className="mb-1 text-sm font-semibold">{text('Notes', 'الملاحظات')}</h3>
+                  <p className="whitespace-pre-wrap break-words text-sm" dir="auto">
+                    {customer.notes}
+                  </p>
+                </div>
+              )}
             </div>
-          )}
-        </CardContent>
-      </Card>
+            {finance !== null && (
+              <div className="flex flex-wrap items-center gap-2 border-t border-slate-100 pt-4 dark:border-slate-800">
+                <Link
+                  className="me-2 text-sm font-semibold text-blue-700 hover:underline dark:text-blue-300"
+                  to={`${url}?section=payments`}
+                >
+                  {text('Verified net receipts', 'صافي المقبوضات المؤكدة')}
+                </Link>
+                {finance.length === 0 && (
+                  <span className="text-sm text-slate-500 dark:text-slate-400">
+                    {text('No verified payments recorded.', 'لا توجد مدفوعات مؤكدة مسجلة.')}
+                  </span>
+                )}
+                {finance.map(({ currency, netReceived }) => (
+                  <StatusBadge key={currency} variant="emerald">
+                    <bdi>
+                      {formatFinanceMoney(netReceived, currency, getIntlLocale(locale))} ·{' '}
+                      {currency}
+                    </bdi>
+                  </StatusBadge>
+                ))}
+              </div>
+            )}
+          </CardContent>
+        </Card>
 
-      {customer.type === 'Corporate' && (
-        <CorporatePortalCard
-          customerId={customer.id}
-          customerName={customer.company || customer.fullName}
-          customerEmail={customer.email}
-          isArchived={Boolean(customer.archivedAt)}
-        />
-      )}
+        {isCorporateWithPortal && (
+          <CorporatePortalCard
+            customerId={customer.id}
+            customerName={customer.company || customer.fullName}
+            customerEmail={customer.email}
+            isArchived={Boolean(customer.archivedAt)}
+          />
+        )}
+      </div>
 
       <Card className="min-w-0 rounded-3xl border-0 shadow-sm">
         <CardContent className="space-y-4 p-5 sm:p-6">

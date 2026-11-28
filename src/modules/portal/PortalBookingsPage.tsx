@@ -4,6 +4,7 @@ import { usePortal } from './usePortal';
 import { useLocale } from '../../localization/useLocale';
 import { Card, CardContent } from '../../components/ui/Card';
 import { StatusBadge } from '../../components/ui/StatusBadge';
+import { getBookingStatusVariant } from '../bookings/bookingStatus';
 import { Input } from '../../components/ui/Input';
 import { Pagination } from '../../components/ui/Pagination';
 import { usePagination } from '../../hooks/usePagination';
@@ -100,7 +101,7 @@ export function PortalBookingsPage() {
                     {b.title}
                   </h3>
                 </div>
-                <StatusBadge variant="emerald">{b.status}</StatusBadge>
+                <StatusBadge variant={getBookingStatusVariant(b.status)}>{b.status}</StatusBadge>
               </div>
 
               <div className="grid grid-cols-2 gap-4 border-t border-slate-100 dark:border-slate-800 pt-4 text-xs">

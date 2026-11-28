@@ -299,6 +299,8 @@ export function InboxPage() {
                 <button
                   key={thread.id}
                   type="button"
+                  aria-label={`${thread.contactName} ${ch.label}`}
+                  aria-describedby={`inbox-thread-preview-${thread.id}`}
                   aria-pressed={isSelected}
                   onClick={() => {
                     setParams({ ...(leadId ? { leadId } : {}), thread: thread.id });
@@ -362,6 +364,7 @@ export function InboxPage() {
                     </div>
 
                     <p
+                      id={`inbox-thread-preview-${thread.id}`}
                       className="text-xs text-gray-500 dark:text-gray-400 truncate leading-relaxed"
                       dir="auto"
                     >

@@ -204,6 +204,11 @@ function App() {
                       <Route path="/quotations/:id/edit" element={<QuotationEditorPage />} />
                       <Route path="/quotations/:id" element={<QuotationDetailsPage />} />
                       <Route path="/catalogue/:kind" element={<CataloguePage />} />
+                      <Route path="/catalogue/:kind/new" element={<CataloguePage mode="new" />} />
+                      <Route
+                        path="/catalogue/:kind/:id"
+                        element={<CataloguePage mode="details" />}
+                      />
                       <Route path="/settings" element={<SettingsPage />} />
                       <Route path="/leads" element={<LeadsPage key="all-leads" />} />
                       <Route

@@ -10,6 +10,8 @@ export function InvoiceDocument({
   preview?: boolean;
 }) {
   const { copy, intlLocale, isRTL } = useInvoiceCopy();
+  const isSupplier = invoice.party === 'supplier';
+  const subtotalValue = invoice.subtotal ?? invoice.amount;
   const money = (value: string | null) => formatFinanceMoney(value, invoice.currency, intlLocale);
   const date = (value: string | null) =>
     value
@@ -35,7 +37,13 @@ export function InvoiceDocument({
         </div>
         <div className="invoice-identity">
           <span className="invoice-eyebrow">
-            {preview ? copy.previewOnly : invoice.status === 'draft' ? copy.draft : copy.details}
+            {preview
+              ? copy.previewOnly
+              : invoice.status === 'draft'
+                ? copy.draft
+                : isSupplier
+                  ? copy.supplierInvoiceEyebrow
+                  : copy.details}
           </span>
           <h1>{copy.invoice}</h1>
           <p className="invoice-number">
@@ -45,7 +53,7 @@ export function InvoiceDocument({
       </header>
       <section className="invoice-parties">
         <div>
-          <h3>{copy.customer}</h3>
+          <h3>{isSupplier ? copy.supplier : copy.customer}</h3>
           <h2>{invoice.billTo || '—'}</h2>
           {invoice.customerAddress && (
             <p className="invoice-multiline">{invoice.customerAddress}</p>
@@ -80,7 +88,7 @@ export function InvoiceDocument({
           )}
           {invoice.reference && (
             <div>
-              <dt>{copy.reference}</dt>
+              <dt>{isSupplier ? copy.supplierReference : copy.reference}</dt>
               <dd>
                 <bdi>{invoice.reference}</bdi>
               </dd>
@@ -123,9 +131,16 @@ export function InvoiceDocument({
             ))}
             {!invoice.items.length && (
               <tr>
-                <td colSpan={4}>
-                  {copy.legacy}
-                  {invoice.bookingReference ? ` · ${invoice.bookingReference}` : ''}
+                <td className="invoice-position">1</td>
+                <td className="invoice-multiline">
+                  {invoice.notes ||
+                    `${isSupplier ? copy.supplierItemDefault : copy.legacy}${invoice.bookingReference ? ` · ${invoice.bookingReference}` : ''}`}
+                </td>
+                <td className="invoice-numeric">
+                  <bdi>1.000</bdi>
+                </td>
+                <td className="invoice-numeric">
+                  <bdi>{money(invoice.amount)}</bdi>
                 </td>
                 <td className="invoice-numeric">
                   <bdi>{money(invoice.amount)}</bdi>
@@ -149,13 +164,28 @@ export function InvoiceDocument({
               <p className="invoice-multiline">{invoice.notes}</p>
             </>
           )}
+          {invoice.attachmentUrl && (
+            <>
+              <h3>{copy.attachment}</h3>
+              <p>
+                <a
+                  href={invoice.attachmentUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="text-blue-600 hover:underline break-all"
+                >
+                  {copy.viewAttachment}
+                </a>
+              </p>
+            </>
+          )}
         </div>
         <dl className="invoice-totals">
-          {invoice.subtotal !== null && (
+          {subtotalValue !== null && (
             <div>
               <dt>{copy.subtotal}</dt>
               <dd>
-                <bdi>{money(invoice.subtotal)}</bdi>
+                <bdi>{money(subtotalValue)}</bdi>
               </dd>
             </div>
           )}
@@ -186,9 +216,15 @@ export function InvoiceDocument({
         </dl>
       </section>
       <footer className="invoice-footer">
-        <span>{invoice.issuerName}</span>
+        <span>{invoice.issuerFooter || invoice.issuerName}</span>
         <span>
-          {copy.pageNote} <bdi>{invoice.currency}</bdi>
+          {invoice.issuerFooterRight ? (
+            invoice.issuerFooterRight.replace(/\{currency\}/g, invoice.currency)
+          ) : (
+            <>
+              {copy.pageNote} <bdi>{invoice.currency}</bdi>
+            </>
+          )}
         </span>
       </footer>
     </article>

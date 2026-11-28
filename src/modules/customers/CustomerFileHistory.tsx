@@ -7,6 +7,7 @@ import type {
 } from '../../../shared/crm/customer-file.contracts';
 import { formatFinanceMoney } from '../../../shared/finance/money';
 import { DataState } from '../../components/ui/DataState';
+import { getQuotationStatusVariant } from '../quotations/quotationStatus';
 import { StatusBadge, type BadgeVariant } from '../../components/ui/StatusBadge';
 import { Pagination } from '../../components/ui/Pagination';
 import { TableIndexHeader, TableIndexCell } from '../../components/ui/TableHeaderCell';
@@ -55,7 +56,7 @@ const tones: Record<string, BadgeVariant> = {
   void: 'rose',
   declined: 'rose',
   verified: 'emerald',
-  confirmed: 'emerald',
+  confirmed: 'blue',
   completed: 'emerald',
   delivered: 'emerald',
   read: 'emerald',
@@ -170,7 +171,9 @@ function historyTable(data: CustomerFilePage, copy: Copy) {
             </div>,
             formatNumber(row.version, { locale }),
             row.status ? (
-              badge(row.status)
+              <StatusBadge variant={getQuotationStatusVariant(row.status)}>
+                {label(row.status)}
+              </StatusBadge>
             ) : (
               <StatusBadge>{text('Previous revision', 'نسخة سابقة')}</StatusBadge>
             ),
@@ -194,10 +197,14 @@ function historyTable(data: CustomerFilePage, copy: Copy) {
         ],
         rows: rows(data.rows, (row) => [
           reference(`/bookings/${row.id}`, row.reference),
-          <span>
-            <bdi>{row.quotationReference}</bdi> · {text('v', 'نسخة ')}
-            {formatNumber(row.quotationVersion, { locale })}
-          </span>,
+          row.bookingSource === 'catalogue' ? (
+            text('From Catalogue', 'من الكتالوج')
+          ) : (
+            <span>
+              <bdi>{row.quotationReference}</bdi> · {text('v', 'نسخة ')}
+              {formatNumber(row.quotationVersion, { locale })}
+            </span>
+          ),
           badge(row.status),
           <span className="whitespace-nowrap">
             {date(row.startDate)}

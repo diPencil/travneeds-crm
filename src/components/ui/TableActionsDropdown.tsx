@@ -15,18 +15,21 @@ export interface ActionItem {
 
 interface TableActionsDropdownProps {
   actions: ActionItem[];
+  label?: string;
   triggerClassName?: string;
   triggerIconClassName?: string;
 }
 
 export const TableActionsDropdown: React.FC<TableActionsDropdownProps> = ({
   actions,
+  label = 'Actions',
   triggerClassName,
   triggerIconClassName,
 }) => {
   const [isOpen, setIsOpen] = useState(false);
   const buttonRef = useRef<HTMLButtonElement>(null);
   const dropdownRef = useRef<HTMLDivElement>(null);
+  const [keyboardOpened, setKeyboardOpened] = useState(false);
   const { direction } = useLocale();
   const [coords, setCoords] = useState({ top: 0, left: 0, right: 0, openUpwards: false });
 
@@ -82,6 +85,10 @@ export const TableActionsDropdown: React.FC<TableActionsDropdownProps> = ({
     }
   }, [isOpen]);
 
+  useEffect(() => {
+    if (isOpen && keyboardOpened) dropdownRef.current?.querySelector('button')?.focus();
+  }, [isOpen, keyboardOpened]);
+
   const visibleActions = actions.filter((a) => !a.hidden);
   if (visibleActions.length === 0) return null;
 
@@ -109,9 +116,11 @@ export const TableActionsDropdown: React.FC<TableActionsDropdownProps> = ({
       <button
         ref={buttonRef}
         type="button"
-        aria-label="Actions"
+        aria-label={label}
+        aria-expanded={isOpen}
         onClick={(e) => {
           e.stopPropagation();
+          setKeyboardOpened(e.detail === 0);
           setIsOpen(!isOpen);
         }}
         className={cn(
@@ -126,6 +135,15 @@ export const TableActionsDropdown: React.FC<TableActionsDropdownProps> = ({
         createPortal(
           <div
             ref={dropdownRef}
+            onKeyDown={(event) => {
+              if (event.key !== 'Escape') return;
+              event.stopPropagation();
+              setIsOpen(false);
+              buttonRef.current?.focus();
+            }}
+            onBlur={(event) => {
+              if (!event.currentTarget.contains(event.relatedTarget)) setIsOpen(false);
+            }}
             style={dropdownStyle}
             className="w-40 min-w-[150px] rounded-lg bg-white dark:bg-gray-800 shadow-lg ring-1 ring-black/5 dark:ring-white/10 focus:outline-none p-1 space-y-0.5 overflow-hidden text-xs"
           >
@@ -139,6 +157,7 @@ export const TableActionsDropdown: React.FC<TableActionsDropdownProps> = ({
                   onClick={(e) => {
                     e.stopPropagation();
                     setIsOpen(false);
+                    if (keyboardOpened) buttonRef.current?.focus();
                     action.onClick(e);
                   }}
                   className={cn(

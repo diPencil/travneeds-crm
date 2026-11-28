@@ -255,80 +255,82 @@ export function CorporatePortalCard({
 
   return (
     <>
-      <Card className="rounded-3xl border border-blue-200/60 dark:border-blue-900/40 bg-blue-50/20 dark:bg-blue-950/10 shadow-xs">
-        <CardContent className="p-5 sm:p-6 space-y-4">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-slate-200/60 dark:border-slate-800 pb-4">
-            <div className="flex items-center gap-3">
-              <div className="h-10 w-10 rounded-2xl bg-blue-600/10 text-blue-600 dark:bg-blue-900/40 dark:text-blue-400 flex items-center justify-center font-bold">
-                <Building2 size={20} />
+      <Card className="flex h-full flex-col rounded-3xl border border-blue-200/60 dark:border-blue-900/40 bg-blue-50/20 dark:bg-blue-950/10 shadow-xs">
+        <CardContent className="flex flex-1 flex-col justify-between gap-5 p-5 sm:p-6">
+          <div className="space-y-5">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-slate-200/60 dark:border-slate-800 pb-4">
+              <div className="flex items-center gap-3">
+                <div className="h-10 w-10 rounded-2xl bg-blue-600/10 text-blue-600 dark:bg-blue-900/40 dark:text-blue-400 flex items-center justify-center font-bold shrink-0">
+                  <Building2 size={20} />
+                </div>
+                <div>
+                  <h3 className="font-bold text-base text-slate-900 dark:text-white">
+                    {isRTL ? 'بوابة الشركات (Corporate Portal)' : 'Corporate Client Portal'}
+                  </h3>
+                  <p className="text-xs text-slate-500">
+                    {isRTL
+                      ? 'إدارة حساب ودخول الشركة إلى لوحة متابعة الحجوزات والفواتير'
+                      : 'Manage client portal credentials and workspace access'}
+                  </p>
+                </div>
               </div>
-              <div>
-                <h3 className="font-bold text-base text-slate-900 dark:text-white">
-                  {isRTL ? 'بوابة الشركات (Corporate Portal)' : 'Corporate Client Portal'}
-                </h3>
-                <p className="text-xs text-slate-500">
-                  {isRTL
-                    ? 'إدارة حساب ودخول الشركة إلى لوحة متابعة الحجوزات والفواتير'
-                    : 'Manage client portal credentials and workspace access'}
-                </p>
+
+              <div className="flex items-center gap-2 shrink-0">
+                <StatusBadge variant={portalInfo?.enabled ? 'emerald' : 'gray'}>
+                  {loading
+                    ? '…'
+                    : portalInfo?.enabled
+                      ? isRTL
+                        ? 'مفعل'
+                        : 'Enabled'
+                      : isRTL
+                        ? 'معطل / غير منشأ'
+                        : 'Disabled'}
+                </StatusBadge>
               </div>
             </div>
 
-            <div className="flex items-center gap-2">
-              <StatusBadge variant={portalInfo?.enabled ? 'emerald' : 'gray'}>
-                {loading
-                  ? '…'
-                  : portalInfo?.enabled
-                    ? isRTL
-                      ? 'مفعل'
-                      : 'Enabled'
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 rounded-2xl bg-white/75 dark:bg-slate-900/50 p-4 border border-blue-100/80 dark:border-blue-900/30 text-xs">
+              <div className="min-w-0">
+                <span className="text-slate-400 block mb-1">
+                  {isRTL ? 'بريد تسجيل الدخول للبوابة' : 'Portal Login Email'}
+                </span>
+                <strong className="text-slate-800 dark:text-slate-200 font-mono text-xs break-all">
+                  {portalInfo?.email || customerEmail || '—'}
+                </strong>
+              </div>
+              <div className="min-w-0">
+                <span className="text-slate-400 block mb-1">
+                  {isRTL ? 'آخر تسجيل دخول' : 'Last Portal Sign-in'}
+                </span>
+                <span className="text-slate-700 dark:text-slate-300 font-medium">
+                  {portalInfo?.lastLoginAt
+                    ? new Date(portalInfo.lastLoginAt).toLocaleString()
                     : isRTL
-                      ? 'معطل / غير منشأ'
-                      : 'Disabled'}
-              </StatusBadge>
-            </div>
-          </div>
-
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 text-xs">
-            <div>
-              <span className="text-slate-400 block mb-1">
-                {isRTL ? 'بريد تسجيل الدخول للبوابة' : 'Portal Login Email'}
-              </span>
-              <strong className="text-slate-800 dark:text-slate-200 font-mono text-xs">
-                {portalInfo?.email || customerEmail || '—'}
-              </strong>
-            </div>
-            <div>
-              <span className="text-slate-400 block mb-1">
-                {isRTL ? 'آخر تسجيل دخول' : 'Last Portal Sign-in'}
-              </span>
-              <span className="text-slate-700 dark:text-slate-300 font-medium">
-                {portalInfo?.lastLoginAt
-                  ? new Date(portalInfo.lastLoginAt).toLocaleString()
-                  : isRTL
-                    ? 'لم يدخل بعد'
-                    : 'Never signed in'}
-              </span>
-            </div>
-            <div>
-              <span className="text-slate-400 block mb-1">
-                {isRTL ? 'حالة التفعيل' : 'Access Status'}
-              </span>
-              <span className="text-slate-700 dark:text-slate-300 font-medium">
-                {portalInfo?.enabled
-                  ? isRTL
-                    ? 'الحساب نشط وجاهز للاستخدام'
-                    : 'Account active & accessible'
-                  : isRTL
-                    ? 'غير مفعل'
-                    : 'Inactive'}
-              </span>
+                      ? 'لم يدخل بعد'
+                      : 'Never signed in'}
+                </span>
+              </div>
+              <div className="min-w-0">
+                <span className="text-slate-400 block mb-1">
+                  {isRTL ? 'حالة التفعيل' : 'Access Status'}
+                </span>
+                <span className="text-slate-700 dark:text-slate-300 font-medium">
+                  {portalInfo?.enabled
+                    ? isRTL
+                      ? 'الحساب نشط وجاهز للاستخدام'
+                      : 'Account active & accessible'
+                    : isRTL
+                      ? 'غير مفعل'
+                      : 'Inactive'}
+                </span>
+              </div>
             </div>
           </div>
 
           {/* Action Buttons */}
           {!isArchived && (
-            <div className="flex flex-wrap items-center gap-2.5 pt-2 border-t border-slate-100 dark:border-slate-800/80">
+            <div className="mt-auto flex flex-wrap items-center gap-2.5 pt-3 border-t border-slate-100 dark:border-slate-800/80">
               {/* Login as Corporate */}
               <Button
                 variant="outline"

@@ -1,5 +1,7 @@
 import type { LocalizedContent } from '../quotations/quotation.contracts.js';
 
+import type { CatalogueBookingPricing } from './catalogue-booking.js';
+
 export const bookingStatuses = ['pending', 'confirmed', 'completed', 'cancelled'] as const;
 export type BookingStatus = (typeof bookingStatuses)[number];
 export const bookingSources = ['quotation', 'catalogue'] as const;
@@ -53,12 +55,28 @@ export interface CreateCatalogueBookingInput {
   infants: number;
   agentId: string;
   currency: string;
-  totalAmount: string;
+  totalAmount?: string;
+  pricing?: CatalogueBookingPricing;
   /** Null means supplier cost is unknown — must NOT be treated as zero */
-  supplierCostAmount: string | null;
+  supplierCostAmount?: string | null;
   notes: string;
   confirmImmediately: boolean;
   requestKey: string;
+}
+
+export interface QuotationBookingFile {
+  quotationVersion: number;
+}
+
+export interface QuotationBookingCompletion {
+  customerId?: string;
+  startDate?: string;
+  endDate?: string;
+  totalAmount?: string;
+  supplierCost?: string;
+  onRequestPrices?: string[];
+  onRequestCosts?: (string | null)[];
+  notes?: string;
 }
 
 export interface BookingDirectory {

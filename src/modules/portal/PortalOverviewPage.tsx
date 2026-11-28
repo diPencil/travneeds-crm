@@ -12,6 +12,8 @@ import {
 import { usePortal } from './usePortal';
 import { useLocale } from '../../localization/useLocale';
 import { Card, CardContent } from '../../components/ui/Card';
+import { getQuotationStatusVariant } from '../quotations/quotationStatus';
+import { useQuotationText } from '../quotations/quotation.labels';
 import { StatusBadge } from '../../components/ui/StatusBadge';
 import { formatNumber } from '../../utils/format';
 import type {
@@ -20,6 +22,7 @@ import type {
 } from '../../../shared/portal/portal.contracts';
 
 export function PortalOverviewPage() {
+  const { label: quotationLabel } = useQuotationText();
   const { overview, session, portalFetch, previewCustomerId } = usePortal();
   const { isRTL, locale } = useLocale();
   const [recentQuotes, setRecentQuotes] = useState<PortalQuotationRecord[]>([]);
@@ -211,7 +214,9 @@ export function PortalOverviewPage() {
                             <span className="font-bold text-sm text-slate-900 dark:text-slate-100">
                               {q.reference}
                             </span>
-                            <StatusBadge variant="blue">{q.status}</StatusBadge>
+                            <StatusBadge variant={getQuotationStatusVariant(q.status)}>
+                              {quotationLabel(q.status)}
+                            </StatusBadge>
                           </div>
                           <p className="text-xs text-slate-500 truncate mt-0.5">{q.title}</p>
                         </div>

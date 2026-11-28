@@ -1,6 +1,7 @@
 import type { Pool, PoolConnection, RowDataPacket } from 'mysql2/promise';
 import type {
   CatalogueEntry,
+  CatalogueEntryDetails,
   CatalogueHotel,
   CatalogueKind,
   CatalogueSelection,
@@ -32,6 +33,12 @@ function toEntry(row: RowDataPacket): CatalogueEntry {
     active: Boolean(row.active),
   };
 }
+export async function readActiveCatalogueEntries(db: Db) {
+  const [rows] = await db.query<RowDataPacket[]>(
+    `SELECT ${fields} FROM travel_catalogue WHERE active=TRUE ORDER BY name_en,name_ar,id`,
+  );
+  return rows.map(toEntry);
+}
 export async function readCatalogueEntry(db: Db, id: string, kind?: CatalogueKind) {
   const [rows] = await db.execute<RowDataPacket[]>(
     `SELECT c.id, c.kind, c.name_en, c.name_ar, c.slug, c.hotel_id, c.details,
@@ -44,6 +51,62 @@ export async function readCatalogueEntry(db: Db, id: string, kind?: CatalogueKin
   );
   if (!rows[0]) throw new HttpError(404, 'CATALOGUE_NOT_FOUND');
   return toEntry(rows[0]);
+}
+export async function readCatalogueDetails(
+  db: Db,
+  id: string,
+  kind: CatalogueKind,
+): Promise<CatalogueEntryDetails> {
+  const entry = await readCatalogueEntry(db, id, kind);
+  const [related] = await db.execute<RowDataPacket[]>(
+    `SELECT c.id,c.kind,c.name_en,c.name_ar,c.active
+     FROM travel_catalogue c
+     WHERE (c.kind='hotels' AND c.id=?)
+        OR (c.kind='destinations' AND c.id=?)
+        OR (c.kind='meals' AND c.id=?)
+        OR (?='hotels' AND c.kind='rooms' AND c.hotel_id=?)
+        OR EXISTS (SELECT 1 FROM travel_hotel_options l WHERE
+          (l.hotel_id=? AND l.option_id=c.id) OR (l.option_id=? AND l.hotel_id=c.id))
+        OR (?='hotels' AND c.kind='meals' AND EXISTS (
+          SELECT 1 FROM travel_catalogue r WHERE r.hotel_id=? AND JSON_VALUE(r.details,'$.mealId')=c.id))
+        OR (?='meals' AND c.kind='rooms' AND JSON_VALUE(c.details,'$.mealId')=?)
+        OR (?='destinations' AND JSON_VALUE(c.details,'$.destinationId')=?)
+     ORDER BY c.kind,c.name_en,c.name_ar,c.id`,
+    [
+      entry.hotelId,
+      entry.details.destinationId ?? null,
+      entry.details.mealId ?? null,
+      kind,
+      id,
+      id,
+      id,
+      kind,
+      id,
+      kind,
+      id,
+      kind,
+      id,
+    ],
+  );
+  const supplierId = entry.details.supplierId;
+  let supplierName: string | null = null;
+  if (supplierId) {
+    const [suppliers] = await db.execute<RowDataPacket[]>(
+      'SELECT full_name FROM suppliers WHERE id=? AND archived_at IS NULL',
+      [supplierId],
+    );
+    supplierName = suppliers[0]?.full_name ?? null;
+  }
+  return {
+    entry,
+    relatedEntries: related.map((row) => ({
+      id: row.id,
+      kind: row.kind,
+      name: { en: row.name_en, ar: row.name_ar },
+      active: Boolean(row.active),
+    })),
+    supplierName,
+  };
 }
 export async function catalogueList(
   kind: CatalogueKind,
@@ -83,11 +146,13 @@ export async function catalogueList(
     pageSize,
   };
 }
+function isSelectionKind(
+  kind: CatalogueKind,
+  selection: CatalogueSelection,
+): kind is keyof CatalogueSelection {
+  return Object.hasOwn(selection, kind);
+}
 export async function readCatalogueSelection(): Promise<CatalogueSelection> {
-  const [rows] = await pool.query<
-    RowDataPacket[]
-  >(`SELECT ${fields} FROM travel_catalogue WHERE active=TRUE AND kind<>'rooms'
-    ORDER BY COALESCE(CAST(JSON_VALUE(details,'$.displayOrder') AS UNSIGNED),999999),name_en,name_ar,id`);
   const selection: CatalogueSelection = {
     destinations: [],
     'multi-day-categories': [],
@@ -96,9 +161,15 @@ export async function readCatalogueSelection(): Promise<CatalogueSelection> {
     amenities: [],
     'travel-add-ons': [],
   };
+  const kinds = Object.keys(selection);
+  const [rows] = await pool.execute<RowDataPacket[]>(
+    `SELECT ${fields} FROM travel_catalogue WHERE active=TRUE AND kind IN (${kinds.map(() => '?').join(',')})
+     ORDER BY COALESCE(CAST(JSON_VALUE(details,'$.displayOrder') AS UNSIGNED),999999),name_en,name_ar,id`,
+    kinds,
+  );
   for (const row of rows) {
     const entry = toEntry(row);
-    if (entry.kind !== 'rooms') selection[entry.kind].push(entry);
+    if (isSelectionKind(entry.kind, selection)) selection[entry.kind].push(entry);
   }
   return selection;
 }

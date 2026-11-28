@@ -108,8 +108,11 @@ function InvoiceEditor({
     customerEmail: existing?.customerEmail || defaults?.email || customer?.email || '',
     customerPhone: existing?.customerPhone || defaults?.phone || customer?.phone || '',
     customerAddress: existing?.customerAddress || '',
-    issuerAddress: existing?.issuerAddress || '',
-    issuerContact: existing?.issuerContact || '',
+    issuerAddress: existing?.issuerAddress || options.invoiceDefaults?.address || '',
+    issuerContact:
+      existing?.issuerContact ||
+      [options.invoiceDefaults?.phone, options.invoiceDefaults?.email].filter(Boolean).join('\n') ||
+      '',
     currency:
       existing?.currency || booking?.currency || options.defaultCurrency || options.baseCurrency,
     documentDate: existing?.documentDate || new Date().toISOString().slice(0, 10),
@@ -233,8 +236,15 @@ function InvoiceEditor({
             existing?.bookingReference ||
             null
           : null,
-        issuerName: existing?.issuerName || branding?.projectName || '',
+        issuerName:
+          existing?.issuerName ||
+          options.invoiceDefaults?.companyName ||
+          branding?.projectName ||
+          '',
         issuerLogo: existing?.issuerLogo || branding?.logoUrl || '',
+        issuerFooter: existing?.issuerFooter ?? options.invoiceDefaults?.footer ?? null,
+        issuerFooterRight:
+          existing?.issuerFooterRight ?? options.invoiceDefaults?.footerRight ?? null,
         subtotal: calculated.subtotal,
         taxAmount: calculated.taxAmount,
         discount: calculated.discount,
@@ -397,7 +407,9 @@ function InvoiceEditor({
               <section className="bg-white dark:bg-gray-900 rounded-3xl p-6 space-y-5">
                 <h2 className="font-bold text-lg">{copy.issuer}</h2>
                 <p className="font-semibold text-blue-600">
-                  {existing?.issuerName || branding?.projectName}
+                  {existing?.issuerName ||
+                    options.invoiceDefaults?.companyName ||
+                    branding?.projectName}
                 </p>
                 {text('issuerAddress', copy.issuerAddress)}
                 {text('issuerContact', copy.issuerContact)}

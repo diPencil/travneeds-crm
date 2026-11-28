@@ -180,16 +180,22 @@ export const COUNTRIES: Country[] = [
   { code: 'PG', dialCode: '+675', nameEn: 'Papua New Guinea', nameAr: 'بابوا غينيا الجديدة' },
 ];
 
-export function formatCountryName(value: string | null | undefined, isRTL: boolean): string {
-  if (!value) return '—';
+export function findCountryByNameOrCode(value: string | null | undefined): Country | undefined {
+  if (!value) return undefined;
   const clean = value.trim();
-  if (!clean) return '—';
-  const found = COUNTRIES.find(
+  if (!clean) return undefined;
+  return COUNTRIES.find(
     (c) =>
       c.nameEn.toLowerCase() === clean.toLowerCase() ||
       c.nameAr === clean ||
       c.code.toLowerCase() === clean.toLowerCase(),
   );
+}
+
+export function formatCountryName(value: string | null | undefined, isRTL: boolean): string {
+  const clean = value?.trim();
+  if (!clean) return '—';
+  const found = findCountryByNameOrCode(clean);
   if (found) {
     return isRTL ? found.nameAr : found.nameEn;
   }

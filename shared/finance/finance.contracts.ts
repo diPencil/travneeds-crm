@@ -67,6 +67,14 @@ export interface FinanceOptions {
   suppliers: { id: string; name: string }[];
   customers: { id: string; name: string }[];
   currencies: string[];
+  invoiceDefaults?: {
+    companyName: string;
+    address: string;
+    phone: string;
+    email: string;
+    footer: string;
+    footerRight: string;
+  };
 }
 export interface EligibleBooking {
   id: string;

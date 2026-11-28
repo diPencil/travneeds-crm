@@ -4,11 +4,12 @@ import {
   catalogueKinds,
   catalogueSaveInput,
 } from '../../../../shared/catalogue/catalogue.contracts.js';
-import { pool } from '../../database/pool.js';
+import { pool, transaction } from '../../database/pool.js';
 import { requireSession, requireCsrf } from '../auth/auth.middleware.js';
 import {
   catalogueList,
   readCatalogueEntry,
+  readCatalogueDetails,
   readCatalogueHotel,
   readCatalogueSelection,
 } from './catalogue.repository.js';
@@ -34,6 +35,11 @@ catalogueRouter.get('/:kind', async (request, response) => {
     })
     .parse(request.query);
   response.json(await catalogueList(kind.parse(request.params.kind), search, page, pageSize));
+});
+catalogueRouter.get('/:kind/:id/details', async (request, response) => {
+  const catalogueKind = kind.parse(request.params.kind);
+  const entryId = id.parse(request.params.id);
+  response.json(await transaction((db) => readCatalogueDetails(db, entryId, catalogueKind)));
 });
 catalogueRouter.get('/:kind/:id', async (request, response) =>
   response.json(

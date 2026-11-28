@@ -1,5 +1,6 @@
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { isIP } from 'node:net';
+import { actualStatus } from '../quotations/quotations.repository.js';
 import type { RowDataPacket } from 'mysql2/promise';
 import type {
   PortalAccessInfo,
@@ -300,7 +301,7 @@ export async function getPortalOverview(
 
 export async function getPortalQuotations(customerId: string): Promise<PortalQuotationRecord[]> {
   const [rows] = await pool.execute<RowDataPacket[]>(
-    `SELECT CAST(q.id AS CHAR) AS id, q.reference, q.status, q.total, q.currency,
+    `SELECT CAST(q.id AS CHAR) AS id, q.reference, ${actualStatus} AS status, q.total, q.currency,
             q.trip_type AS tripType, DATE_FORMAT(q.valid_until, '%Y-%m-%d') AS validUntil,
             q.created_at AS createdAt, r.content_json AS contentJson
      FROM quotations q
@@ -337,7 +338,7 @@ export async function getPortalQuotation(
   idOrRef: string,
 ): Promise<PortalQuotationDetail> {
   const [rows] = await pool.execute<RowDataPacket[]>(
-    `SELECT CAST(q.id AS CHAR) AS id, q.reference, q.status, q.total, q.currency,
+    `SELECT CAST(q.id AS CHAR) AS id, q.reference, ${actualStatus} AS status, q.total, q.currency,
             q.trip_type AS tripType, DATE_FORMAT(q.valid_until, '%Y-%m-%d') AS validUntil,
             q.created_at AS createdAt, r.content_json AS contentJson, r.price_json AS priceJson
      FROM quotations q
@@ -468,7 +469,7 @@ export async function getPortalBookings(customerId: string): Promise<PortalBooki
     `SELECT CAST(b.id AS CHAR) AS id, CAST(b.quotation_id AS CHAR) AS quotationId,
             b.status, b.created_at AS createdAt,
             q.reference AS quotationReference, f.booking_reference AS bookingReference,
-            q.currency, q.total, r.content_json AS contentJson
+            f.currency, f.total_amount AS total, r.content_json AS contentJson
      FROM travel_bookings b
      JOIN finance_booking_accounts f ON f.id = b.finance_id
      JOIN quotations q ON q.id = b.quotation_id

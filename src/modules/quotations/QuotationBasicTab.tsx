@@ -1,3 +1,10 @@
+import { useCallback, useRef, useState } from 'react';
+import { Plus } from 'lucide-react';
+import { catalogueName, type CatalogueEntry } from '../../../shared/catalogue/catalogue.contracts';
+import { emptyLocalized } from '../../../shared/quotations/quotation.contracts';
+import { CatalogueForm } from '../catalogue/CatalogueForm';
+import { Button } from '../../components/ui/Button';
+import { Modal } from '../../components/ui/Modal';
 import { CataloguePicker } from '../catalogue/CataloguePicker';
 import type {
   QuotationContent,
@@ -17,18 +24,35 @@ export function QuotationBasicTab({
   options,
   customerId,
   onCustomer,
-}: { customerId: string; onCustomer: (id: string) => void } & QuotationTabProps) {
-  const { text, label } = useQuotationText();
+  destinations,
+  onDestinationSaved,
+}: {
+  customerId: string;
+  onCustomer: (id: string) => void;
+  destinations: CatalogueEntry[];
+  onDestinationSaved: (entry: CatalogueEntry) => void;
+} & QuotationTabProps) {
+  const { text, label, isRTL } = useQuotationText();
+  const [addingDestination, setAddingDestination] = useState(false);
+  const destinationBusy = useRef(false);
+  const setDestinationBusy = useCallback((locked: boolean) => {
+    destinationBusy.current = locked;
+  }, []);
+  const closeDestination = useCallback(() => {
+    if (!destinationBusy.current) setAddingDestination(false);
+  }, []);
+  const savedDestinationName = catalogueName(content.destination, isRTL ? 'ar' : 'en');
+
+  function selectDestination(entry: CatalogueEntry | undefined) {
+    setContent((previous) => ({
+      ...previous,
+      destinationCatalogueId: entry?.id,
+      destination: entry?.name ?? emptyLocalized(),
+    }));
+  }
   const localized = (
     key:
-      | 'title'
-      | 'summary'
-      | 'location'
-      | 'destination'
-      | 'duration'
-      | 'groupSize'
-      | 'travelStyle'
-      | 'departurePort',
+      'title' | 'summary' | 'location' | 'duration' | 'groupSize' | 'travelStyle' | 'departurePort',
     title: string,
     multiline = false,
   ) => (
@@ -80,24 +104,50 @@ export function QuotationBasicTab({
         </Select>
         {localized('title', text('Quotation title', 'عنوان الكوتيشن'))}
         {localized('location', text('Primary location', 'الموقع الرئيسي'))}
-        <CataloguePicker
-          id="destination-catalogue"
-          label={text('Saved destinations', 'الوجهات المحفوظة')}
-          entries={options.catalogue.destinations.filter(
-            (entry) =>
-              content.type !== 'one-day-tours' || entry.details.showInOneDayTours !== false,
-          )}
-          value={content.destinationCatalogueId}
-          emptyText={text('Enter manually', 'اكتب يدويًا')}
-          onSelect={(entry) =>
-            setContent((previous) => ({
-              ...previous,
-              destinationCatalogueId: entry?.id,
-              destination: entry?.name ?? previous.destination,
-            }))
-          }
-        />
-        {localized('destination', text('Destination', 'الوجهة'))}
+        <div className="grid min-w-0 grid-cols-1 gap-2 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-end md:col-span-2">
+          <CataloguePicker
+            id="destination-catalogue"
+            label={text('Saved destinations', 'الوجهات المحفوظة')}
+            entries={destinations.filter(
+              (entry) =>
+                entry.active &&
+                (content.type !== 'one-day-tours' || entry.details.showInOneDayTours !== false),
+            )}
+            value={content.destinationCatalogueId}
+            searchable
+            savedLabel={savedDestinationName}
+            emptyText={
+              !content.destinationCatalogueId && savedDestinationName
+                ? savedDestinationName
+                : text('Select a saved destination', 'اختر وجهة محفوظة')
+            }
+            onSelect={selectDestination}
+          />
+          <Button type="button" onClick={() => setAddingDestination(true)} className="sm:h-12">
+            <Plus size={16} aria-hidden="true" />
+            {text('Add new', 'إضافة جديد')}
+          </Button>
+        </div>
+        <Modal
+          isOpen={addingDestination}
+          onClose={closeDestination}
+          title={text('Add New Destination', 'إضافة وجهة جديدة')}
+          size="lg"
+        >
+          <CatalogueForm
+            kind="destinations"
+            options={options}
+            linkedIds={[]}
+            onBusyChange={setDestinationBusy}
+            onSaved={(entry) => {
+              onDestinationSaved(entry);
+              selectDestination(entry);
+              setDestinationBusy(false);
+              setAddingDestination(false);
+            }}
+            onCancel={closeDestination}
+          />
+        </Modal>
         {localized('duration', text('Duration', 'المدة'))}
         {localized('groupSize', text('Group size', 'حجم المجموعة'))}
         {localized('travelStyle', text('Travel style', 'نمط الرحلة'))}

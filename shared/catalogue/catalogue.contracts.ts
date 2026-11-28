@@ -5,6 +5,9 @@ import type { CatalogueKind } from './catalogue-kinds.js';
 export { catalogueKinds, type CatalogueKind } from './catalogue-kinds.js';
 export const hotelOptionKinds = ['meals', 'amenities', 'travel-add-ons'] as const;
 export const catalogueNameLimits: Record<CatalogueKind, number> = {
+  'one-day-tours': 160,
+  'shore-excursions': 160,
+  'nile-cruises': 160,
   destinations: 160,
   'multi-day-categories': 100,
   hotels: 160,
@@ -14,6 +17,9 @@ export const catalogueNameLimits: Record<CatalogueKind, number> = {
   'travel-add-ons': 200,
 };
 export const catalogueNames: Record<CatalogueKind, [string, string]> = {
+  'one-day-tours': ['One-Day Tours', 'رحلات اليوم الواحد'],
+  'shore-excursions': ['Shore Excursions', 'الرحلات الشاطئية'],
+  'nile-cruises': ['Nile Cruises', 'الرحلات النيلية'],
   destinations: ['Destinations', 'الوجهات'],
   'multi-day-categories': ['Multi Day Categories', 'فئات الرحلات متعددة الأيام'],
   hotels: ['Hotels', 'الفنادق'],
@@ -54,6 +60,44 @@ export const catalogueDetailsInput = z
   })
   .strict();
 export type CatalogueDetails = z.infer<typeof catalogueDetailsInput>;
+const tourFields = [
+  'description',
+  'images',
+  'displayOrder',
+  'destinationId',
+  'price',
+  'cost',
+  'currency',
+];
+export const catalogueFields: Record<CatalogueKind, readonly string[]> = {
+  'one-day-tours': tourFields,
+  'shore-excursions': tourFields,
+  'nile-cruises': tourFields,
+  destinations: [
+    'description',
+    'images',
+    'displayOrder',
+    'showInOneDayTours',
+    'showInDestinations',
+  ],
+  'multi-day-categories': tourFields,
+  hotels: ['description', 'images', 'location', 'rating', 'supplierId', 'contact', 'destinationId'],
+  rooms: [
+    'description',
+    'adults',
+    'children',
+    'infants',
+    'mealId',
+    'board',
+    'currency',
+    'price',
+    'cost',
+  ],
+  meals: ['description'],
+  amenities: ['description'],
+  'travel-add-ons': ['description', 'price', 'currency'],
+};
+
 export const catalogueSaveInput = z
   .object({
     name: localized(200).refine((value) => Boolean(value.en.trim() || value.ar.trim())),
@@ -82,6 +126,11 @@ export interface CatalogueHotel {
   hotel: CatalogueEntry;
   rooms: CatalogueEntry[];
   options: CatalogueEntry[];
+}
+export interface CatalogueEntryDetails {
+  entry: CatalogueEntry;
+  relatedEntries: Pick<CatalogueEntry, 'id' | 'kind' | 'name' | 'active'>[];
+  supplierName: string | null;
 }
 export interface CatalogueSelection {
   destinations: CatalogueEntry[];

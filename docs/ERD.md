@@ -363,3 +363,11 @@ Migration 034 adds `attachment_url VARCHAR(500) NULL` to `finance_invoices` for 
 Migration 033 adds `default_display_currency VARCHAR(3) NOT NULL DEFAULT 'USD'` to `project_settings`, separating the preferred default display currency from the base accounting anchor (`base_currency`).
 
 Migration 034 adds `attachment_url VARCHAR(500) NULL` to `finance_invoices` for supplier invoices, and creates `finance_booking_cancellations` to store audit-tracked financial cancellation settlements (cancellation penalties, customer refunds, supplier penalties, and links to `finance_payments`).
+
+## Catalogue trip types: migration 037
+
+Migration 037 appends one-day tours, shore excursions and Nile cruises to the existing catalogue kind enum. The Multi-Day Tours directory uses existing multi-day category rows and retains the original route and API kind. All four travel directories reuse the existing catalogue row, media links, version, and DECIMAL commercial columns. Optional destination identifiers are validated against a real destination before saving. The migration adds no rows and preserves the original enum ordering.
+
+## Quotation booking files: migration 038
+
+`quotation_booking_files` uses the quotation ID as its primary key and references one exact quotation revision plus the converting user. A file can exist without a booking and survives as a conversion record once consumed. `travel_bookings.quotation_booking_details` stores completed travel dates, operational notes, explicit selling price completion, on-request rates and the request digest. Older bookings retain a null completion snapshot.

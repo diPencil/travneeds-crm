@@ -21,8 +21,9 @@ import {
 import { integrationDefinitions } from '../../../shared/settings/integration-definitions';
 import { IntegrationSettingsPanel } from './IntegrationSettingsPanel';
 import { CurrencySettingsPanel } from './CurrencySettingsPanel';
+import { InvoiceSettingsPanel } from './InvoiceSettingsPanel';
 
-const tabs = ['identity', 'currency', ...integrationProviders, 'activation'] as const;
+const tabs = ['identity', 'invoice', 'currency', ...integrationProviders, 'activation'] as const;
 type SettingsTab = (typeof tabs)[number];
 
 export function SettingsPage() {
@@ -109,7 +110,10 @@ export function SettingsPage() {
               onClick={() => setTab(item)}
               className={`shrink-0 rounded-xl px-3 py-2.5 text-start text-sm font-semibold focus-visible:ring-2 focus-visible:ring-blue-500 ${tab === item ? 'bg-blue-50 text-blue-700 dark:bg-blue-900/30 dark:text-blue-400' : 'text-gray-600 hover:bg-gray-100 dark:text-gray-300 dark:hover:bg-gray-800'}`}
             >
-              {item === 'identity' || item === 'currency' || item === 'activation'
+              {item === 'identity' ||
+              item === 'invoice' ||
+              item === 'currency' ||
+              item === 'activation'
                 ? t(`settings.${item}`)
                 : integrationDefinitions[item].title[isRTL ? 1 : 0]}
             </button>
@@ -213,6 +217,14 @@ export function SettingsPage() {
                         {t('common.save')}
                       </Button>
                     </form>
+                  )}
+                  {tab === 'invoice' && (
+                    <InvoiceSettingsPanel
+                      settings={data.settings}
+                      saving={saving}
+                      onChange={update}
+                      onSubmit={submit}
+                    />
                   )}
                   {tab === 'currency' && <CurrencySettingsPanel data={data} onSaved={setData} />}
                   {tab === 'activation' && <ActivationPanel />}

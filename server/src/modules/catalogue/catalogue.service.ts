@@ -4,6 +4,7 @@ import type { AuthUser } from '../../../../shared/auth/auth.contracts.js';
 import {
   hotelOptionKinds,
   catalogueNameLimits,
+  catalogueFields,
   type CatalogueEntry,
   type CatalogueInput,
   type CatalogueKind,
@@ -18,31 +19,6 @@ const normalize = (value: string) =>
   value.normalize('NFKC').trim().replace(/\s+/g, ' ').toLowerCase();
 const key = (value: string) =>
   normalize(value) ? createHash('sha256').update(normalize(value)).digest('hex') : null;
-const optionalFields: Record<CatalogueKind, readonly string[]> = {
-  destinations: [
-    'description',
-    'images',
-    'displayOrder',
-    'showInOneDayTours',
-    'showInDestinations',
-  ],
-  'multi-day-categories': ['description', 'images', 'displayOrder'],
-  hotels: ['description', 'images', 'location', 'rating', 'supplierId', 'contact', 'destinationId'],
-  rooms: [
-    'description',
-    'adults',
-    'children',
-    'infants',
-    'mealId',
-    'board',
-    'currency',
-    'price',
-    'cost',
-  ],
-  meals: ['description'],
-  amenities: ['description'],
-  'travel-add-ons': ['description', 'price', 'currency'],
-};
 
 export async function assertCatalogueKind(db: PoolConnection, id: string, kind: CatalogueKind) {
   const entry = await readCatalogueEntry(db, id, kind).catch((error: unknown) => {
@@ -68,7 +44,7 @@ export async function storeCatalogueEntry(
     (kind === 'rooms') !== Boolean(input.hotelId) ||
     (input.optionIds.length && kind !== 'hotels') ||
     (input.slug && kind !== 'destinations' && kind !== 'multi-day-categories') ||
-    Object.keys(input.details).some((field) => !optionalFields[kind].includes(field))
+    Object.keys(input.details).some((field) => !catalogueFields[kind].includes(field))
   )
     throw new HttpError(400, 'INVALID_CATALOGUE_DETAILS');
   const enKey = key(name.en),

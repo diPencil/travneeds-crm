@@ -1,4 +1,3 @@
-import { catalogueKinds } from '../../../shared/catalogue/catalogue-kinds';
 import React, { useEffect, useState } from 'react';
 import { Link, NavLink, useLocation, useNavigate } from 'react-router-dom';
 import {
@@ -9,6 +8,9 @@ import {
   ClipboardList,
   LayoutDashboard,
   LibraryBig,
+  BedDouble,
+  MapPin,
+  PackagePlus,
   LogOut,
   MessagesSquare,
   Mail,
@@ -118,17 +120,6 @@ const navigationGroups: NavGroup[] = [
         ],
       },
       {
-        id: 'catalogue',
-        icon: LibraryBig,
-        labelKey: 'nav.catalogue',
-        href: '/catalogue/destinations',
-        subItems: catalogueKinds.map((kind) => ({
-          id: kind,
-          href: `/catalogue/${kind}`,
-          labelKey: `catalogue.${kind}` as const,
-        })),
-      },
-      {
         id: 'bookings',
         icon: CalendarCheck,
         labelKey: 'nav.bookings',
@@ -137,6 +128,48 @@ const navigationGroups: NavGroup[] = [
           { id: 'all-bookings', labelKey: 'bookings.nav.all', href: '/bookings' },
           { id: 'new-booking', labelKey: 'bookings.nav.new', href: '/bookings/new' },
         ],
+      },
+    ],
+  },
+  {
+    id: 'catalogue',
+    titleKey: 'nav.catalogue',
+    items: [
+      {
+        id: 'trip-types',
+        icon: LibraryBig,
+        labelKey: 'catalogue.trip-types',
+        href: '/catalogue/one-day-tours',
+        subItems: (
+          ['one-day-tours', 'multi-day-tours', 'shore-excursions', 'nile-cruises'] as const
+        ).map((kind) => ({
+          id: kind,
+          labelKey: `catalogue.${kind}`,
+          href: `/catalogue/${kind}`,
+        })),
+      },
+      {
+        id: 'accommodation',
+        icon: BedDouble,
+        labelKey: 'catalogue.accommodation',
+        href: '/catalogue/hotels',
+        subItems: (['hotels', 'rooms', 'meals', 'amenities'] as const).map((kind) => ({
+          id: kind,
+          labelKey: `catalogue.${kind}`,
+          href: `/catalogue/${kind}`,
+        })),
+      },
+      {
+        id: 'destinations',
+        icon: MapPin,
+        labelKey: 'catalogue.destinations',
+        href: '/catalogue/destinations',
+      },
+      {
+        id: 'travel-add-ons',
+        icon: PackagePlus,
+        labelKey: 'catalogue.travel-add-ons',
+        href: '/catalogue/travel-add-ons',
       },
     ],
   },
@@ -195,6 +228,10 @@ export const Sidebar: React.FC<SidebarProps> = ({
   const { branding } = useBranding();
   const navigate = useNavigate();
   const location = useLocation();
+  const pathname = location.pathname.replace(
+    /^\/catalogue\/multi-day-categories(?=\/|$)/,
+    '/catalogue/multi-day-tours',
+  );
   const { direction, t } = useLocale();
   const toast = useToastContext();
   const [openMenu, setOpenMenu] = useState<string | null>(null);
@@ -217,8 +254,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
 
         const isActive = item.subItems.some(
           (subItem) =>
-            location.pathname === subItem.href ||
-            (subItem.href !== '/' && location.pathname.startsWith(subItem.href)),
+            pathname === subItem.href ||
+            (subItem.href !== '/' && pathname.startsWith(subItem.href)),
         );
 
         if (isActive) {
@@ -226,7 +263,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
         }
       });
     });
-  }, [location.pathname]);
+  }, [pathname]);
 
   const toggleMenu = (id: string, e?: React.MouseEvent) => {
     if (e) {
@@ -327,8 +364,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
                       hasSubItems &&
                       item.subItems?.some(
                         (subItem) =>
-                          location.pathname === subItem.href ||
-                          (subItem.href !== '/' && location.pathname.startsWith(subItem.href)),
+                          pathname === subItem.href ||
+                          (subItem.href !== '/' && pathname.startsWith(subItem.href)),
                       );
 
                     const content = (
@@ -385,6 +422,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                           ) : (
                             <NavLink
                               to={item.href}
+                              aria-label={t(item.labelKey)}
                               end={item.href === '/'}
                               className={({ isActive }) =>
                                 cn(

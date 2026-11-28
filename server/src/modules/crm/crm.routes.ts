@@ -52,10 +52,18 @@ crmRouter.get('/options', async (_request, response) => {
   const [settings] = await pool.query<RowDataPacket[]>(
     'SELECT base_currency AS baseCurrency FROM project_settings WHERE id = 1',
   );
+  const [currenciesRows] = await pool.query<RowDataPacket[]>(
+    'SELECT code FROM project_currencies ORDER BY code',
+  );
+  const baseCurrency = String(settings[0].baseCurrency);
+  const currencies = Array.from(
+    new Set([baseCurrency, ...currenciesRows.map((row) => String(row.code))]),
+  ).sort();
   response.json({
     agents,
     categories: categories.map((row) => row.category),
-    baseCurrency: settings[0].baseCurrency,
+    baseCurrency,
+    currencies,
   });
 });
 crmRouter.get('/:kind', async (request, response) => {

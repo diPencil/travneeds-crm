@@ -427,3 +427,13 @@ Activation uses status and plan badges, a copyable first-issue code, a masked sa
 The quotation builder uses a compact, connected vertical timeline with a viewport-bounded sticky rail on desktop. The count represents the current position in the workflow. Mobile exposes the sequence through an expandable current-step control. Hotel ratings use five star controls with a clear action. Settings displays its sections in a vertical side panel on desktop. The rich-text surface groups accessible icon controls by block style, emphasis, lists, links, alignment and editing history. The link field opens on demand. Editor direction follows the selected content language independently of the interface language.
 
 The client-facing quotation keeps a travel presentation layout with a hero, media gallery, trip facts, itinerary, hotels, inclusions, pricing and terms. Its responsive and A4 presentation are generated from the same saved revision. The page and PDF set their own language and direction, with an embedded Arabic typeface for document rendering.
+
+## Catalogue
+
+يعرض الـ Sidebar عنوان Catalogue بنفس تنسيق عناوين المجموعات، ويستخدم القوائم المطوية لأنواع الرحلات والإقامة. تستخدم الجداول قائمة الإجراءات المشتركة، وتستخدم صفحات الإضافة والتفاصيل زر الرجوع المدمج في PageHeader للعودة إلى القائمة المرتبطة.
+
+### Saved destinations in the quotation editor
+
+In Basic & Customer, Saved destinations spans the two-column grid and uses the shared searchable select. The separate Add new button sits beside it on wider screens and stacks below it on small screens. The popup uses the shared modal and the Catalogue destination form.
+
+Quotation status badges and status KPI icons share these color families: Draft gray, Ready blue, Shared purple, Accepted teal, Booked green, Expired orange, and Declined red. The status label follows the UI language.

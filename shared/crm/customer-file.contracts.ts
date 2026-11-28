@@ -59,13 +59,23 @@ export interface CustomerFileRecords {
   bookings: HistoryRecord &
     Money & {
       reference: string;
-      quotationId: string;
-      quotationReference: string;
-      quotationVersion: number;
       status: BookingStatus;
       startDate: string | null;
       endDate: string | null;
-    };
+    } & (
+      | {
+          bookingSource: 'quotation';
+          quotationId: string;
+          quotationReference: string;
+          quotationVersion: number;
+        }
+      | {
+          bookingSource: 'catalogue';
+          quotationId: null;
+          quotationReference: null;
+          quotationVersion: null;
+        }
+    );
   payments: HistoryRecord &
     Money & {
       bookingReference: string;

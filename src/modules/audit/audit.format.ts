@@ -7,6 +7,7 @@ const labels: Record<string, TranslationKey> = {
   'quotations.accepted': 'audit.quotationAccepted',
   'quotations.declined': 'audit.quotationDeclined',
   'quotations.draft': 'audit.quotationDrafted',
+  'quotations.booking_file_converted': 'audit.quotationBookingFileConverted',
   'bookings.created': 'audit.bookingCreated',
   'bookings.confirmed': 'audit.bookingConfirmed',
   'bookings.completed': 'audit.bookingCompleted',

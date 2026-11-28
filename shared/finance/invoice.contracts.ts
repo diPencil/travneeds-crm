@@ -31,6 +31,8 @@ export interface InvoiceDocument extends FinanceInvoice {
   issuerLogo: string | null;
   issuerAddress: string | null;
   issuerContact: string | null;
+  issuerFooter?: string | null;
+  issuerFooterRight?: string | null;
   reference: string | null;
   discount: string;
   taxRate: string;

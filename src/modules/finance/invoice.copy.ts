@@ -58,6 +58,12 @@ const en = {
   previewOnly: 'Preview · Unsaved draft',
   details: 'Invoice',
   legacy: 'Source document summary',
+  supplier: 'Supplier',
+  supplierReference: 'Supplier Reference',
+  supplierInvoiceEyebrow: 'Supplier Invoice',
+  supplierItemDefault: 'Supplier Invoice',
+  attachment: 'Attachment',
+  viewAttachment: 'View attachment',
 };
 const ar: Record<keyof typeof en, string> = {
   title: 'إنشاء فاتورة',
@@ -116,6 +122,12 @@ const ar: Record<keyof typeof en, string> = {
   previewOnly: 'معاينة · مسودة غير محفوظة',
   details: 'الفاتورة',
   legacy: 'ملخص مستند المصدر',
+  supplier: 'المورد',
+  supplierReference: 'مرجع المورد',
+  supplierInvoiceEyebrow: 'فاتورة مورد',
+  supplierItemDefault: 'فاتورة مورد',
+  attachment: 'المرفق',
+  viewAttachment: 'عرض المرفق',
 };
 export function useInvoiceCopy() {
   const locale = useLocale();

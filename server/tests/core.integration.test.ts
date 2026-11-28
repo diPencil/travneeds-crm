@@ -4,6 +4,7 @@ import { createServer } from 'node:http';
 import { readFile } from 'node:fs/promises';
 import { before, after, test, mock } from 'node:test';
 import request from 'supertest';
+import type { HTTPRequest } from 'puppeteer-core';
 import { blankQuotation } from '../../shared/quotations/quotation.contracts.js';
 import type { DashboardOverview } from '../../shared/dashboard/dashboard.contracts.js';
 import { decimalToMinor } from '../../shared/finance/money.js';
@@ -137,7 +138,7 @@ test(
         details: { rating: '5' },
       })
       .expect(201);
-    await write('post', '/api/catalogue/rooms')
+    const room = await write('post', '/api/catalogue/rooms')
       .send({
         ...catalogueInput,
         hotelId: hotel.body.id,
@@ -145,6 +146,50 @@ test(
         details: { currency: 'USD', price: '58.00' },
       })
       .expect(201);
+    const catalogueSections = [
+      ['one-day-tours', 'One-Day Tours'],
+      ['multi-day-tours', 'Multi-Day Tours'],
+      ['shore-excursions', 'Shore Excursions'],
+      ['nile-cruises', 'Nile Cruises'],
+      ['hotels', 'Hotels'],
+      ['rooms', 'Rooms'],
+      ['meals', 'Meals'],
+      ['amenities', 'Amenities'],
+      ['destinations', 'Destinations'],
+      ['travel-add-ons', 'Travel Add-ons'],
+    ] as const;
+    const uploaded = await write('post', '/api/quotation-media')
+      .type('image/webp')
+      .send(await readFile('public/avatar-male.png'))
+      .expect(201);
+    const destination = await write('post', '/api/catalogue/destinations')
+      .send({ ...catalogueInput, name: { en: 'Browser destination', ar: '' }, details: {} })
+      .expect(201);
+    const catalogueRecords = new Map<string, string>([
+      ['destinations', destination.body.id],
+      ['hotels', hotel.body.id],
+      ['rooms', room.body.id],
+    ]);
+    for (const [kind, label] of catalogueSections) {
+      if (catalogueRecords.has(kind) || kind === 'rooms') continue;
+      const apiKind = kind === 'multi-day-tours' ? 'multi-day-categories' : kind;
+      const created = await write('post', '/api/catalogue/' + apiKind)
+        .send({
+          ...catalogueInput,
+          name: { en: 'Browser ' + label, ar: '' },
+          details:
+            kind === 'one-day-tours'
+              ? {
+                  destinationId: destination.body.id,
+                  images: [uploaded.body.id],
+                  currency: 'USD',
+                  price: '10.25',
+                }
+              : {},
+        })
+        .expect(201);
+      catalogueRecords.set(kind, created.body.id);
+    }
     const { createServer: createVite } = await import('vite');
     const { default: puppeteer } = await import('puppeteer-core');
     const vite = await createVite({
@@ -163,8 +208,9 @@ test(
       const executablePath =
         env.PDF_CHROMIUM_PATH ?? 'C:/Program Files/Google/Chrome/Application/chrome.exe';
       const browser = await puppeteer.launch({ executablePath, headless: true });
+      const page = await browser.newPage();
+      let browserSession: { cookie: string; csrf: string; id: string } | undefined;
       try {
-        const page = await browser.newPage();
         const errors: string[] = [];
         const iconRequests = new Set<string>();
         page.on('pageerror', (error) => errors.push(String(error)));
@@ -179,13 +225,117 @@ test(
           (response) => new URL(response.url()).pathname === '/api/auth/login',
         );
         await page.locator('button[type="submit"]').click();
-        assert.equal((await loggedIn).status(), 200);
+        const loginResponse = await loggedIn;
+        assert.equal(loginResponse.status(), 200);
+        const login = (await loginResponse.json()) as { csrfToken: string; user: { id: string } };
+        browserSession = {
+          cookie: loginResponse.headers()['set-cookie'].split(';')[0],
+          csrf: login.csrfToken,
+          id: login.user.id,
+        };
         await page
           .waitForSelector('main h1', { visible: true, timeout: 12000 })
           .catch(() => assert.fail(errors.join('\n') || 'Dashboard never rendered after sign-in'));
         assert.deepEqual(errors, []);
         assert.ok(iconRequests.size < 10, `Unexpected icon module fan-out: ${iconRequests.size}`);
         await page.setViewport({ width: 1440, height: 950 });
+        assert.deepEqual(
+          await page.$$eval('h3', (nodes) =>
+            nodes
+              .map((node) => node.textContent)
+              .filter((label) => label === 'Travel Operations' || label === 'Catalogue'),
+          ),
+          ['Travel Operations', 'Catalogue'],
+        );
+        await page.locator('button[aria-label="Trip Types"]').click();
+        await page.locator('a[href="/catalogue/one-day-tours"]').click();
+        for (const [kind, label] of catalogueSections) {
+          const path = '/catalogue/' + kind;
+          await page.goto(new URL(path, origin).href, { waitUntil: 'domcontentloaded' });
+          const action = 'main tbody button[aria-label="Actions"]';
+          await page.waitForSelector(action, { visible: true });
+          await page.focus(action);
+          await page.keyboard.press('Enter');
+          await page.waitForFunction("document.activeElement?.textContent === 'View Details'");
+          await page.keyboard.press('Enter');
+          await page.waitForSelector('main dt::-p-text(Status)', { visible: true });
+          assert.ok(new URL(page.url()).pathname.startsWith(path + '/'));
+          const id = catalogueRecords.get(kind);
+          if (id) assert.equal(new URL(page.url()).pathname, path + '/' + id);
+          if (kind === 'one-day-tours') {
+            await page.waitForSelector('main ::-p-text(10.25 USD)', { visible: true });
+            await page.waitForSelector('main a::-p-text(Browser destination)', { visible: true });
+            await page.waitForFunction("document.querySelector('main img')?.naturalWidth > 0");
+          }
+          const back = `main button[aria-label="All ${label}"]`;
+          await page.locator(back).click();
+          await page.locator('main button::-p-text(Add new)').click();
+          await page.waitForSelector('main form', { visible: true });
+          assert.equal(new URL(page.url()).pathname, path + '/new');
+          await page.locator(back).click();
+          await page.waitForFunction('location.pathname === ' + JSON.stringify(path));
+        }
+        await page.goto(new URL('/catalogue/nile-cruises/new', origin).href, {
+          waitUntil: 'domcontentloaded',
+        });
+        await page.locator('main form input[lang="en"]').fill('Browser-created cruise');
+        await page.select('#catalogue-currency', 'USD');
+        await page.locator('#catalogue-price').fill('12.50');
+        await page.locator('main form button[type="submit"]').click();
+        await page.waitForSelector('main td::-p-text(Browser-created cruise)', { visible: true });
+        await page.goto(new URL('/catalogue/multi-day-categories', origin).href, {
+          waitUntil: 'domcontentloaded',
+        });
+        await page.waitForSelector('main tbody button[aria-label="Actions"]', { visible: true });
+        await page.goto(new URL('/catalogue/hotels/' + randomUUID(), origin).href, {
+          waitUntil: 'domcontentloaded',
+        });
+        await page.waitForSelector('main [role="alert"]', { visible: true });
+        const requestRetry = page.waitForResponse((response) =>
+          new URL(response.url()).pathname.endsWith('/details'),
+        );
+        await page.locator('main button::-p-text(Retry)').click();
+        assert.equal((await requestRetry).status(), 404);
+        await page.setViewport({ width: 390, height: 844 });
+        await page.locator('button[dir="ltr"][title="Language"]').click();
+        await page.waitForSelector('html[dir="rtl"]');
+        await page.locator('button[aria-label="تغيير المظهر"]').click();
+        await page.waitForSelector('html.dark');
+        await page.locator('header button[aria-label="فتح أو طي القائمة"]').click();
+        const accommodation = 'button[aria-label="الإقامة"]';
+        if (
+          await page.$eval(
+            accommodation,
+            (button) => button.getAttribute('aria-expanded') === 'false',
+          )
+        ) {
+          await page.locator(accommodation).click();
+        }
+        await page.locator('a[href="/catalogue/hotels"]').click();
+        await page.waitForFunction("location.pathname === '/catalogue/hotels'");
+        await page.waitForSelector('main h1::-p-text(الفنادق)', { visible: true });
+        const addHotel = await page.waitForSelector('main button::-p-text(إضافة جديد)', {
+          visible: true,
+        });
+        assert.ok(addHotel);
+        await addHotel.focus();
+        await page.keyboard.press('Enter');
+        await page.waitForFunction("location.pathname === '/catalogue/hotels/new'");
+        const allHotels = await page.waitForSelector('main button[aria-label="كل الفنادق"]', {
+          visible: true,
+        });
+        assert.ok(allHotels);
+        await allHotels.focus();
+        await page.keyboard.press('Enter');
+        await page.waitForFunction("location.pathname === '/catalogue/hotels'");
+        await page.locator('button[aria-label="تغيير المظهر"]').click();
+        await page.locator('button[dir="ltr"][title="اللغة"]').click();
+        await page.waitForSelector('html[dir="ltr"]');
+        await page.setViewport({ width: 1440, height: 950 });
+        await page.goto(origin.href, { waitUntil: 'domcontentloaded' });
+        context.diagnostic(
+          'Catalogue Chromium checks passed for all ten lists, details, and add-page back links.',
+        );
         const chartPeriod = 'main select[aria-label="Chart period"]';
         const chartRows = 'main ul[aria-label="Quotations & Bookings"] > li';
         await page.waitForSelector('main .apexcharts-svg');
@@ -208,13 +358,23 @@ test(
           return url.pathname === '/api/inbox' && url.searchParams.has('leadId');
         });
         await page.locator('::-p-aria(Lead conversations[role="link"])').click();
-        assert.equal((await filteredInbox).status(), 200);
+        const filteredResponse = await filteredInbox;
+        assert.equal(filteredResponse.status(), 200);
+        const { threads } = (await filteredResponse.json()) as { threads: { id: string }[] };
+        assert.deepEqual(
+          threads.map(({ id }) => id),
+          [socialThreadId],
+        );
         await page.locator('::-p-aria(Browser social contact Instagram[role="button"])').click();
         await page.waitForSelector('main h2::-p-text(Browser social contact)', { visible: true });
+        assert.equal(new URL(page.url()).searchParams.get('thread'), socialThreadId);
         await page.goto(new URL('/customers', origin).href, { waitUntil: 'domcontentloaded' });
         await page
-          .locator('::-p-aria(Customer File for Browser file customer[role="link"])')
+          .locator(
+            'main tbody tr:has([aria-label="Bookings for Browser file customer"]) button[aria-label="Actions"]',
+          )
           .click();
+        await page.locator('::-p-aria(Customer File[role="button"])').click();
         await page.waitForSelector('main ::-p-text(Browser file customer)', { visible: true });
         await page.waitForSelector('main table[aria-labelledby="customer-file-section"] tbody tr');
         await page.locator('nav[aria-label="Customer File"] a[href$="section=bookings"]').click();
@@ -306,19 +466,33 @@ test(
           visible: true,
         });
         await page.locator('#settings-tab-translation').click();
-        const settingsSaved = '[role="status"] ::-p-text(Settings saved.)';
+        const saveToast = '::-p-xpath(//*[@role="status"]//p[normalize-space(.)="Saved"])';
         await page.locator('::-p-aria(Save[role="button"])').click();
         await page.waitForSelector(
           '::-p-text(Complete required fields and credentials before enabling.)',
         );
-        assert.equal(await page.$(settingsSaved), null);
+        assert.equal(await page.$(saveToast), null);
         await page.locator('#integration-translation-apiKey').fill(randomBytes(24).toString('hex'));
+        const integrationSaved = page.waitForResponse(
+          (response) =>
+            new URL(response.url()).pathname === '/api/settings/integrations/translation' &&
+            response.request().method() === 'PATCH',
+        );
         await page.locator('::-p-aria(Save[role="button"])').click();
-        await page.waitForSelector(settingsSaved, { visible: true });
+        assert.equal((await integrationSaved).status(), 200);
+        await page.waitForSelector(saveToast, { visible: true });
         await page.locator('::-p-aria(Test saved API key[role="button"])').click();
         await page.waitForSelector('::-p-text(The saved API key passed the connection test.)');
         await page.locator('#settings-tab-activation').click();
         await page.locator('::-p-aria(Activate for one month[role="button"])').click();
+        await page.waitForSelector('::-p-text(Confirm License Activation)', { visible: true });
+        const licenseActivated = page.waitForResponse(
+          (response) =>
+            new URL(response.url()).pathname === '/api/settings/activate' &&
+            response.request().method() === 'POST',
+        );
+        await page.locator('::-p-aria(Yes[role="button"])').click();
+        assert.equal((await licenseActivated).status(), 201);
         const countdown = await page.waitForSelector('[role="timer"]', { visible: true });
         assert.ok(countdown);
         const countdownBefore = await countdown.evaluate((node) => node.textContent);
@@ -348,6 +522,61 @@ test(
           ),
           'Reviewed title',
         );
+        await page.setViewport({ width: 390, height: 844 });
+        await page.locator('button[dir="ltr"][title="Language"]').click();
+        await page.waitForSelector('html[dir="rtl"]');
+        await page.locator('header button[aria-label="تغيير المظهر"]').click();
+        await page.waitForSelector('html.dark');
+        await page.locator('main ::-p-aria(إضافة جديد[role="button"])').click();
+        await page.waitForSelector('[role="dialog"][dir="rtl"] h2::-p-text(إضافة وجهة جديدة)', {
+          visible: true,
+        });
+        await page.keyboard.press('Escape');
+        await page.waitForSelector('[role="dialog"]', { hidden: true });
+        await page.locator('header button[aria-label="تغيير المظهر"]').click();
+        await page.locator('button[dir="ltr"][title="اللغة"]').click();
+        await page.waitForSelector('html[dir="ltr"]');
+        await page.setViewport({ width: 1440, height: 950 });
+        await page.locator('main ::-p-aria(Add new[role="button"])').click();
+        const dialog = '[role="dialog"]';
+        const destinationName = dialog + ' ::-p-aria(Name[role="textbox"])';
+        const saveDestination = page.locator(dialog + ' ::-p-aria(Save[role="button"])');
+        await page.locator(destinationName).fill('Browser destination');
+        await saveDestination.click();
+        await page.waitForSelector(dialog + ' [role="alert"]', { visible: true });
+        const newDestinationName = 'Quotation popup destination ' + suffix;
+        await page.locator(destinationName).fill(newDestinationName);
+        const destinationSaved = page.waitForResponse(
+          (response) =>
+            new URL(response.url()).pathname === '/api/catalogue/destinations' &&
+            response.request().method() === 'POST',
+        );
+        await saveDestination.click();
+        const destinationResponse = await destinationSaved;
+        assert.equal(destinationResponse.status(), 201);
+        const savedDestination = (await destinationResponse.json()) as {
+          id: string;
+          name: { en: string; ar: string };
+        };
+        await page.waitForSelector(dialog, { hidden: true });
+        await page.waitForFunction(
+          'document.querySelector("#destination-catalogue").value === ' +
+            JSON.stringify(savedDestination.id),
+        );
+        assert.equal(new URL(page.url()).pathname, '/quotations/new');
+        assert.equal(
+          await page.$eval('::-p-aria(Quotation title[role="textbox"])', (input) =>
+            input.getAttribute('value'),
+          ),
+          'Reviewed title',
+        );
+        const destinations = await request(app)
+          .get('/api/catalogue/destinations')
+          .query({ search: newDestinationName })
+          .set('Cookie', admin.cookie)
+          .expect(200);
+        assert.equal(destinations.body.entries[0].id, savedDestination.id);
+        await page.waitForSelector(saveToast, { hidden: true });
         const draftSaved = page.waitForResponse(
           (response) =>
             new URL(response.url()).pathname === '/api/quotations' &&
@@ -356,10 +585,33 @@ test(
         await page.locator('::-p-aria(Save Draft[role="button"])').click();
         const savedDraft = await draftSaved;
         assert.equal(savedDraft.status(), 201);
-        const draft = (await savedDraft.json()) as { id: string };
-        await page.waitForSelector('[role="status"] ::-p-text(Draft saved.)', { visible: true });
+        const draft = (await savedDraft.json()) as {
+          id: string;
+          content: {
+            title: { ar: string };
+            destinationCatalogueId: string;
+            destination: { en: string; ar: string };
+          };
+        };
+        assert.equal(draft.content.title.ar, 'عنوان الكوتيشن');
+        assert.equal(draft.content.destinationCatalogueId, savedDestination.id);
+        assert.deepEqual(draft.content.destination, savedDestination.name);
+        const presentation = await request(app)
+          .get(`/api/quotations/${draft.id}/presentation?locale=en`)
+          .set('Cookie', admin.cookie)
+          .expect(200);
+        assert.ok(presentation.body.html.includes(newDestinationName));
+        if (process.env.CORE_TEST_PDF === '1') {
+          const pdf = await request(app)
+            .get(`/api/quotations/${draft.id}/pdf?locale=en`)
+            .set('Cookie', admin.cookie)
+            .expect('Content-Type', /application\/pdf/)
+            .expect(200);
+          assert.equal(pdf.body.subarray(0, 5).toString(), '%PDF-');
+        }
+        await page.waitForSelector(saveToast, { visible: true });
         await page.setRequestInterception(true);
-        page.on('request', (incoming) => {
+        const interceptQuotationPdf = (incoming: HTTPRequest) => {
           if (new URL(incoming.url()).pathname === `/api/quotations/${draft.id}/pdf`) {
             void incoming.respond({
               status: 503,
@@ -369,7 +621,8 @@ test(
           } else {
             void incoming.continue();
           }
-        });
+        };
+        page.on('request', interceptQuotationPdf);
         await page.goto(new URL(`/quotations/${draft.id}`, origin).href, {
           waitUntil: 'domcontentloaded',
         });
@@ -378,6 +631,8 @@ test(
         await page.waitForSelector(
           'iframe[title="Quotation presentation"][sandbox*="allow-modals"]',
         );
+        page.off('request', interceptQuotationPdf);
+        await page.setRequestInterception(false);
         await page.goto(new URL(`/quotations/${draft.id}/edit`, origin).href, {
           waitUntil: 'domcontentloaded',
         });
@@ -402,18 +657,20 @@ test(
         await page.locator('#quotation-builder-timeline button[data-step="overview"]').click();
         const editor = '.tiptap[role="textbox"]';
         await page.waitForSelector(`${editor}[dir="ltr"]`);
-        await page.locator('button[aria-label="Bold"]').click();
-        await page.keyboard.type('Trip overview');
-        await page.waitForSelector(`${editor} strong`);
+        await page.locator(editor).click();
+        await page.keyboard.sendCharacter('Trip overview');
         await page.keyboard.down('Control');
         await page.keyboard.press('a');
         await page.keyboard.up('Control');
+        await page.locator('button[aria-label="Bold"]').click();
+        await page.waitForSelector(editor + ' strong::-p-text(Trip overview)');
         await page.locator('button[aria-label="Link"]').click();
         await page.locator('input[aria-label="Link URL"]').fill('https://example.com/trip');
         await page.locator('::-p-aria(Apply link[role="button"])').click();
         await page.waitForSelector(`${editor} a[href="https://example.com/trip"]`);
         await page.locator('#quotation-builder-timeline button[data-step="pricing"]').click();
         await page.locator('#quotation-builder-timeline button[data-step="overview"]').click();
+        await page.waitForSelector(editor + ' a[href="https://example.com/trip"]');
         assert.equal(
           await page.$eval(`${editor} strong`, (element) => element.textContent),
           'Trip overview',
@@ -434,19 +691,306 @@ test(
         await page.waitForSelector(
           'button[aria-controls="quotation-builder-timeline"][aria-expanded="false"]',
         );
-        assert.deepEqual(errors, []);
-        const logoutStatus = await page.evaluate(async () => {
-          const session = await fetch('/api/auth/session');
-          const { csrfToken } = (await session.json()) as { csrfToken: string };
-          const logout = await fetch('/api/auth/logout', {
-            method: 'POST',
-            headers: { 'X-CSRF-Token': csrfToken },
-          });
-          return logout.status;
+        await write('post', '/api/settings/currency-list').send({ code: 'CAD' }).expect(200);
+        const checkoutContent = blankQuotation('CAD');
+        checkoutContent.title.en = 'Browser CAD checkout';
+        checkoutContent.addOns = [
+          { id: randomUUID(), title: { en: 'Private airport transfer', ar: '' }, price: '' },
+        ];
+        checkoutContent.pricing.selectedAddOns = [checkoutContent.addOns[0].id];
+        const checkoutDraft = await write('post', '/api/quotations')
+          .send({
+            customerId: '',
+            content: checkoutContent,
+            version: 0,
+            requestKey: randomUUID(),
+          })
+          .expect(201);
+        const checkoutId = String(checkoutDraft.body.id);
+        await page.setViewport({ width: 1440, height: 950 });
+        await page.locator('a[href="/quotations"]').click();
+        const quotationColors = [
+          ['Draft', 'gray'],
+          ['Ready', 'blue'],
+          ['Shared', 'purple'],
+          ['Accepted', 'teal'],
+          ['Booked', 'green'],
+          ['Expired', 'orange'],
+          ['Declined', 'red'],
+        ];
+        for (const [label, color] of quotationColors) {
+          const cardLabel = await page.waitForSelector(
+            'main .ui-stat-card p::-p-text(' + label + ')',
+            { visible: true },
+          );
+          assert.ok(cardLabel);
+          const classNames = await cardLabel.evaluate(
+            (node) => node.closest('.ui-card')?.firstElementChild?.className,
+          );
+          assert.match(String(classNames), new RegExp('text-' + color + '-700'));
+          assert.match(String(classNames), new RegExp('dark:text-' + color + '-400'));
+        }
+        await page.locator('main a[href="/quotations/' + checkoutId + '"]').click();
+        await page.waitForSelector('main .ui-status-badge.text-gray-700::-p-text(Draft)', {
+          visible: true,
         });
-        assert.equal(logoutStatus, 204);
+        await page.setViewport({ width: 390, height: 844 });
+        await page.locator('button[dir="ltr"][title="Language"]').click();
+        await page.waitForSelector('html[dir="rtl"]');
+        await page.locator('header button[aria-label="تغيير المظهر"]').click();
+        await page.waitForSelector('html.dark');
+        await page.waitForSelector(
+          'main .ui-status-badge[class~="dark:text-gray-400"]::-p-text(مسودة)',
+          { visible: true },
+        );
+        await page.locator('header button[aria-label="تغيير المظهر"]').click();
+        await page.locator('button[dir="ltr"][title="اللغة"]').click();
+        await page.waitForSelector('html[dir="ltr"]');
+        await page.setViewport({ width: 1440, height: 950 });
+        await page.locator('::-p-aria(Convert to Booking File[role="button"])').click();
+        await page.waitForSelector('::-p-aria(Open Booking File[role="button"])', {
+          visible: true,
+        });
+        await request(app)
+          .get('/api/bookings/quotation/' + checkoutId)
+          .set('Cookie', admin.cookie)
+          .expect(404);
+        const unchanged = await request(app)
+          .get('/api/quotations/' + checkoutId)
+          .set('Cookie', admin.cookie)
+          .expect(200);
+        assert.equal(unchanged.body.status, 'draft');
+        await page.locator('::-p-aria(Open Booking File[role="button"])').click();
+        await page.waitForSelector('#quotation-booking-customer-trigger', { visible: true });
+        await page.waitForFunction(
+          'document.querySelectorAll("#quotation-booking-customer option").length > 1',
+        );
+        await page.select('#quotation-booking-customer', String(fileCustomer.body.id));
+        await page.$eval('#quotation-booking-start', (input) => {
+          Object.getOwnPropertyDescriptor(Object.getPrototypeOf(input), 'value')?.set?.call(
+            input,
+            '2030-01-01',
+          );
+          const event = input.ownerDocument.createEvent('Event');
+          event.initEvent('input', true, false);
+          input.dispatchEvent(event);
+        });
+        await page.locator('#quotation-booking-total').fill('125.00');
+        await page.locator('#quotation-booking-cost').fill('60.00');
+        await page.locator('#quotation-booking-extra-0').fill('25.55');
+        await page.locator('#quotation-booking-extra-cost-0').fill('5.25');
+        await page.waitForSelector('main ::-p-text(85.30)', { visible: true });
+        await page.locator('#quotation-booking-notes').fill('Browser booking operations');
+        const bookedResponse = page.waitForResponse(
+          (response) =>
+            new URL(response.url()).pathname === '/api/bookings' &&
+            response.request().method() === 'POST',
+        );
+        await page.locator('::-p-aria(Create & Confirm[role="button"])').click();
+        const bookingResult = await bookedResponse;
+        assert.equal(bookingResult.status(), 201);
+        const booking = (await bookingResult.json()) as {
+          id: string;
+          status: string;
+          quotationId: string;
+          startDate: string;
+        };
+        assert.equal(booking.status, 'confirmed');
+        assert.equal(booking.quotationId, checkoutId);
+        assert.equal(booking.startDate, '2030-01-01');
+        const projected = await request(app)
+          .get('/api/bookings/' + booking.id)
+          .set('Cookie', admin.cookie)
+          .expect(200);
+        assert.equal(projected.body.total, '150.55');
+        assert.equal(projected.body.currency, 'CAD');
+        const bookedQuote = await request(app)
+          .get('/api/quotations/' + checkoutId)
+          .set('Cookie', admin.cookie)
+          .expect(200);
+        assert.equal(bookedQuote.body.status, 'booked');
+        await page.waitForFunction(
+          'location.pathname === ' + JSON.stringify('/bookings/' + booking.id),
+        );
+        const completedPayload = JSON.parse(bookingResult.request().postData() ?? '{}');
+        const replay = await write('post', '/api/bookings').send(completedPayload).expect(201);
+        assert.equal(replay.body.id, booking.id);
+        await write('post', '/api/bookings')
+          .send({ ...completedPayload, requestKey: randomUUID() })
+          .expect(409);
+        const [accountRows] = await pool.execute<RowDataPacket[]>(
+          "SELECT CAST(f.id AS CHAR) AS id,f.is_reporting FROM finance_booking_accounts f WHERE f.source_booking_key=CONCAT('quotation:',?)",
+          [checkoutId],
+        );
+        assert.equal(accountRows.length, 1);
+        assert.equal(accountRows[0].is_reporting, 1);
+        const [bookingRows] = await pool.execute<RowDataPacket[]>(
+          'SELECT id FROM travel_bookings WHERE quotation_id=?',
+          [checkoutId],
+        );
+        assert.equal(bookingRows.length, 1);
+        const financeId = String(accountRows[0].id);
+        const finance = await request(app)
+          .get('/api/finance/bookings/' + financeId)
+          .set('Cookie', admin.cookie)
+          .expect(200);
+        assert.equal(finance.body.booking.currency, 'CAD');
+        assert.equal(finance.body.booking.totalAmount, '150.55');
+        assert.equal(finance.body.booking.totalCost, '65.25');
+        assert.equal(finance.body.booking.profit, '85.30');
+        assert.equal(finance.body.booking.paidAmount, '0.00');
+        assert.deepEqual(finance.body.payments, []);
+        await page.locator('main a[href="/finance/bookings/' + financeId + '"]').click();
+        await page.waitForSelector('main ::-p-text(150.55)', { visible: true });
+        await page.goto(
+          new URL('/customers/' + fileCustomer.body.id + '?section=bookings', origin).href,
+          { waitUntil: 'domcontentloaded' },
+        );
+        const customerBooking = 'main tbody tr:has(a[href="/bookings/' + booking.id + '"])';
+        await page.waitForSelector(customerBooking, { visible: true });
+        const customerBookingText = await page.$eval(customerBooking, (row) => row.textContent);
+        assert.match(customerBookingText ?? '', /Confirmed.*150\.55.*CAD/i);
+        await page.locator('button[aria-label="Finance"]').click();
+        await page.locator('a[href="/finance/reports"]').click();
+        await page.waitForSelector('main select[aria-label="Currency"] option[value="CAD"]');
+        await page.select('main select[aria-label="Currency"]', 'CAD');
+        await page.waitForSelector('main ::-p-text(85.30)', { visible: true });
+        await page.waitForSelector('main ::-p-text(65.25)', { visible: true });
+        await page.waitForSelector('main ::-p-text(150.55)', { visible: true });
+        const reports = await request(app)
+          .get('/api/finance/reports?currency=CAD')
+          .set('Cookie', admin.cookie)
+          .expect(200);
+        assert.equal(reports.body.summary.netProfit, '85.30');
+        assert.equal(reports.body.summary.totalCost, '65.25');
+        assert.equal(reports.body.summary.totalAmount, '150.55');
+        assert.equal(reports.body.summary.bookings, 1);
+        await page.locator('button[aria-label="Bookings"]').click();
+        await page.locator('a[href="/bookings/new"]').click();
+        context.diagnostic(
+          'Chrome confirmed an unaccepted quotation and verified the customer file, Finance and CAD reporting.',
+        );
+        for (const [kind, label] of catalogueSections) {
+          context.diagnostic('Starting Catalogue booking for ' + label + '.');
+          await page.locator('::-p-aria(From Catalogue[role="button"])').click();
+          await page.waitForSelector('#booking-service-type-trigger:enabled', { visible: true });
+          await page.waitForFunction(
+            'Array.from(document.querySelectorAll("#booking-customer-select option")).some(option => option.value === ' +
+              JSON.stringify(String(fileCustomer.body.id)) +
+              ')',
+          );
+          await page.select('#booking-customer-select', String(fileCustomer.body.id));
+          const apiKind = kind === 'multi-day-tours' ? 'multi-day-categories' : kind;
+          if (kind === 'one-day-tours') {
+            await page.locator('#booking-service-type-trigger').click();
+            await page.locator('input[placeholder="Search options…"]').fill('One-Day');
+            await page.locator('::-p-aria(One-Day Tours[role="option"])').click();
+          } else {
+            await page.select('#booking-service-type', apiKind);
+          }
+          const id = catalogueRecords.get(kind);
+          assert.ok(id);
+          const choices = await page.$$eval('#booking-service-select option', (items) =>
+            items.map((option) => option.value),
+          );
+          assert.ok(choices.includes(id), label);
+          for (const [otherKind, otherId] of catalogueRecords) {
+            if (otherKind !== kind) assert.ok(!choices.includes(otherId), label);
+          }
+          await page.select('#booking-service-select', id);
+          for (const [selector, value] of [
+            ['#cat-start-date', '2026-12-01'],
+            ['#cat-end-date', '2026-12-03'],
+          ]) {
+            await page.$eval(
+              selector,
+              (input, date) => {
+                Object.getOwnPropertyDescriptor(Object.getPrototypeOf(input), 'value')?.set?.call(
+                  input,
+                  date,
+                );
+                const event = input.ownerDocument.createEvent('Event');
+                event.initEvent('input', true, false);
+                input.dispatchEvent(event);
+              },
+              value,
+            );
+          }
+          assert.equal(await page.$eval('#cat-currency', (element) => element.value), 'USD');
+          if (kind === 'rooms') {
+            assert.equal(
+              await page.$eval('#booking-price-basis', (element) => element.value),
+              'room-night',
+            );
+            assert.equal(
+              await page.$eval('#cat-selling-price', (element) => element.value),
+              '58.00',
+            );
+          } else if (kind === 'one-day-tours') {
+            assert.equal(
+              await page.$eval('#cat-selling-price', (element) => element.value),
+              '10.25',
+            );
+            await page.select('#booking-price-basis', 'traveller');
+            await page.locator('#cat-adults').fill('3');
+          } else {
+            await page.locator('#cat-selling-price').fill('15.20');
+          }
+          if (kind === 'one-day-tours') {
+            await page.locator('#cat-cost-unknown-toggle').click();
+            await page.locator('#cat-supplier-cost').fill('3.25');
+            await page.waitForSelector('main dd::-p-text(68.29%)', { visible: true });
+          }
+          await page.waitForSelector('main form button[type="submit"]:enabled', { visible: true });
+          const booked = page.waitForResponse(
+            (response) =>
+              new URL(response.url()).pathname === '/api/bookings/catalogue' &&
+              response.request().method() === 'POST',
+          );
+          await page.locator('::-p-aria(Create as Pending[role="button"])').click();
+          const response = await booked;
+          assert.equal(response.status(), 201, label);
+          const booking = (await response.json()) as { id: string; total: string; status: string };
+          assert.equal(booking.status, 'pending');
+          assert.equal(
+            booking.total,
+            kind === 'rooms' ? '116.00' : kind === 'one-day-tours' ? '30.75' : '15.20',
+          );
+          await page.waitForFunction(
+            'location.pathname === ' + JSON.stringify('/bookings/' + booking.id),
+          );
+          context.diagnostic('Booked from ' + label + ' in Chrome.');
+          if (kind !== catalogueSections.at(-1)?.[0]) {
+            await page.locator('main button[aria-label="All Bookings"]').click();
+            await page.locator('::-p-aria(Create Booking[role="button"])').click();
+          }
+        }
+        context.diagnostic(
+          'Chrome created real pending catalogue bookings from all ten service types.',
+        );
+        await page.locator('main button[aria-label="All Bookings"]').click();
+        await page.locator('::-p-aria(Create Booking[role="button"])').click();
+        await page.locator('::-p-aria(From Catalogue[role="button"])').click();
+        await page.waitForSelector('#booking-service-type-trigger:enabled', { visible: true });
+        await page.select('#booking-service-type', 'rooms');
+        await page.select('#booking-service-select', room.body.id);
+        await page.setViewport({ width: 390, height: 844 });
+        await page.locator('button[dir="ltr"][title="Language"]').click();
+        await page.waitForSelector('html[dir="rtl"]');
+        await page.locator('header button[aria-label="تغيير المظهر"]').click();
+        await page.waitForSelector('html.dark');
+        await page.waitForSelector('main dt::-p-text(هامش الربح)', { visible: true });
+        assert.ok(
+          await page.$eval('main form', (form) => form.scrollWidth <= form.clientWidth + 1),
+        );
+        context.diagnostic('Catalogue booking form rendered at 390px in Arabic RTL and dark mode.');
+        assert.deepEqual(errors, []);
       } finally {
-        await browser.close();
+        try {
+          if (browserSession) await write('post', '/api/auth/logout', browserSession).expect(204);
+        } finally {
+          await browser.close();
+        }
       }
     } finally {
       http.close();
@@ -948,6 +1492,7 @@ test('quotations preserve bilingual source content, require commercial readiness
   );
   const content = blankQuotation('USD');
   content.title = { en: suffix, ar: 'محتوى اختبار معزول' };
+  content.destination = { en: 'Historic destination ' + suffix, ar: 'وجهة محفوظة قديمة' };
   content.overview.en = '<p>Stored <strong>content</strong></p><script>unsafe()</script>';
   content.pricing.basePrice = '100.50';
   content.pricing.startDate = '2030-01-01';
@@ -988,6 +1533,7 @@ test('quotations preserve bilingual source content, require commercial readiness
     .set('X-Quotation-Token', token)
     .expect(200);
   assert.ok(publicView.body.html.includes('dir="rtl"'));
+  assert.ok(publicView.body.html.includes(content.destination.ar));
   assert.ok(!('content' in publicView.body));
   assert.ok(!JSON.stringify(publicView.body).includes('costPerNight'));
   const guestPath = `/api/public/inbox/${share.body.id}`;
@@ -1091,6 +1637,25 @@ test('quotations preserve bilingual source content, require commercial readiness
     .expect(200);
   assert.equal(list.body.total, 1);
   const bookingInput = { quotationId: id, quotationVersion: 2, requestKey: randomUUID() };
+  await write('post', '/api/bookings', employee).send(bookingInput).expect(409);
+  const conversionPath = '/api/bookings/quotation/' + id + '/file';
+  const files = await Promise.all([
+    write('post', conversionPath, employee).send({ quotationVersion: 2 }).expect(200),
+    write('post', conversionPath, employee).send({ quotationVersion: 2 }).expect(200),
+  ]);
+  assert.deepEqual(
+    files.map(({ body }) => body.quotationVersion),
+    [2, 2],
+  );
+  await request(app)
+    .get('/api/bookings/quotation/' + id)
+    .set('Cookie', employee.cookie)
+    .expect(404);
+  const [financeRows] = await pool.execute<RowDataPacket[]>(
+    "SELECT id FROM finance_booking_accounts WHERE source_booking_key=CONCAT('quotation:',?)",
+    [id],
+  );
+  assert.equal(financeRows.length, 0);
   const attempts = await Promise.all([
     write('post', '/api/bookings', employee).send(bookingInput).expect(201),
     write('post', '/api/bookings', employee).send(bookingInput).expect(201),
@@ -1311,6 +1876,49 @@ test('project branding accepts actual assets and stores multiple supported curre
     .expect(200);
   assert.ok(quoteOptions.body.currencies.includes('CAD'));
   await write('patch', '/api/settings').send(body.settings).expect(409);
+});
+
+test('catalogue trip records retain exact prices and expose authenticated relationships', async () => {
+  const input = { version: 0, active: true, optionIds: [], slug: '', hotelId: null };
+  const destination = await write('post', '/api/catalogue/destinations', employee)
+    .send({ ...input, name: { en: 'Tour destination ' + suffix, ar: '' }, details: {} })
+    .expect(201);
+  for (const kind of [
+    'one-day-tours',
+    'multi-day-categories',
+    'shore-excursions',
+    'nile-cruises',
+  ]) {
+    const body = {
+      ...input,
+      name: { en: 'Tour ' + suffix, ar: '' },
+      details: {
+        destinationId: destination.body.id,
+        currency: 'USD',
+        price: '19.25',
+        cost: '0.00',
+      },
+    };
+    await write('post', '/api/catalogue/' + kind, employee)
+      .send({ ...body, details: { ...body.details, destinationId: randomUUID() } })
+      .expect(400);
+    await write('post', '/api/catalogue/' + kind, employee)
+      .send({ ...body, active: false })
+      .expect(403);
+    const saved = await write('post', '/api/catalogue/' + kind, employee)
+      .send(body)
+      .expect(201);
+    const path = `/api/catalogue/${kind}/${saved.body.id}/details`;
+    await request(app).get(path).expect(401);
+    const details = await request(app).get(path).set('Cookie', employee.cookie).expect(200);
+    assert.equal(details.body.entry.details.price, '19.25');
+    assert.equal(details.body.entry.details.cost, '0.00');
+    assert.equal(details.body.relatedEntries[0].id, destination.body.id);
+    await request(app)
+      .get(`/api/catalogue/hotels/${saved.body.id}/details`)
+      .set('Cookie', employee.cookie)
+      .expect(404);
+  }
 });
 
 test('travel catalogue links hotel options and stores new quotation entries without changing existing records', async () => {
@@ -1983,6 +2591,333 @@ test('manual invoices persist independently of Trips, validate totals and freeze
     fileInvoices.body.rows.map((row: { id: string }) => row.id),
     [manual.body.invoice.id],
   );
+});
+
+test('direct catalogue bookings persist each service, validate commercial inputs, and reconcile CRM and finance', async () => {
+  const path = '/api/bookings/catalogue';
+  const customerResponse = await write('post', '/api/crm/customers')
+    .send({
+      ...customer,
+      fullName: 'Catalogue booking customer ' + suffix,
+    })
+    .expect(201);
+  const customerId = String(customerResponse.body.id);
+  const [supplierRows] = await pool.execute<RowDataPacket[]>(
+    "SELECT CAST(id AS CHAR) AS id FROM suppliers WHERE full_name=? AND archived_at IS NULL AND status='Active'",
+    [suffix],
+  );
+  const supplierId = String(supplierRows[0].id);
+  const catalogues = async (
+    kind: string,
+    details = {},
+    hotelId: string | null = null,
+    optionIds: string[] = [],
+  ) =>
+    (
+      await write('post', '/api/catalogue/' + kind)
+        .send({
+          version: 0,
+          active: true,
+          optionIds,
+          slug: '',
+          hotelId,
+          name: { en: 'Booking ' + kind + ' ' + suffix, ar: '' },
+          details,
+        })
+        .expect(201)
+    ).body as { id: string; version: number };
+  const destination = await catalogues('destinations');
+  const meal = await catalogues('meals');
+  const addOn = await catalogues('travel-add-ons', { currency: 'CAD', price: '4.10' });
+  const hotel = await catalogues('hotels', { destinationId: destination.id, supplierId }, null, [
+    meal.id,
+    addOn.id,
+  ]);
+  const room = await catalogues(
+    'rooms',
+    {
+      currency: 'CAD',
+      price: '80.15',
+      cost: '55.37',
+      mealId: meal.id,
+      adults: 2,
+      children: 1,
+      infants: 1,
+    },
+    hotel.id,
+  );
+  const oneDay = await catalogues('one-day-tours', {
+    currency: 'CAD',
+    price: '19.25',
+    cost: '9.00',
+    destinationId: destination.id,
+  });
+  const multiDay = await catalogues('multi-day-categories');
+  const nile = await catalogues('nile-cruises');
+  const shore = await catalogues('shore-excursions');
+  const amenity = await catalogues('amenities');
+  const enabled = () =>
+    request(app)
+      .get(path + '/options')
+      .set('Cookie', admin.cookie)
+      .expect(200);
+  await request(app)
+    .get(path + '/options')
+    .expect(401);
+  await request(app).post(path).set('Origin', env.APP_ORIGIN).expect(401);
+  const existingOptions = await enabled();
+  if (!existingOptions.body.currencies.includes('CAD')) {
+    await write('post', '/api/settings/currency-list').send({ code: 'CAD' }).expect(200);
+  }
+  const options = await enabled();
+  assert.ok(options.body.currencies.includes('CAD'));
+  assert.ok(options.body.entries.some((entry: { id: string }) => entry.id === room.id));
+  assert.ok(
+    options.body.hotelOptions.some(
+      (link: { hotelId: string; optionId: string }) =>
+        link.hotelId === hotel.id && link.optionId === addOn.id,
+    ),
+  );
+
+  const base = {
+    customerId,
+    startDate: '2026-12-01',
+    endDate: '2026-12-04',
+    adults: 2,
+    children: 1,
+    infants: 1,
+    agentId: admin.id,
+    currency: 'CAD',
+    notes: 'Catalogue integration',
+    confirmImmediately: true,
+  };
+  const rates = {
+    basis: 'service',
+    roomCount: 1,
+    addOns: [],
+    unitPrice: '15.20',
+    unitCost: '7.05',
+  };
+  const structured = (entry: { id: string; version: number }, pricing = {}) => ({
+    ...base,
+    catalogueEntryId: entry.id,
+    requestKey: randomUUID(),
+    pricing: { ...rates, ...pricing, entryVersion: entry.version },
+  });
+  const hotelAddOn = { id: addOn.id, version: addOn.version, quantity: 2, unitCost: '1.25' };
+  const roomPricing = {
+    basis: 'room-night',
+    roomCount: 2,
+    unitPrice: undefined,
+    unitCost: undefined,
+    mealId: meal.id,
+    addOns: [hotelAddOn],
+  };
+  const cases = [
+    [
+      'one-day-tours',
+      structured(oneDay, { basis: 'traveller', unitPrice: undefined, unitCost: undefined }),
+      '77.00',
+      '36.00',
+    ],
+    ['multi-day', structured(multiDay), '15.20', '7.05'],
+    ['nile-cruises', structured(nile, { unitCost: null }), '15.20', null],
+    ['shore-excursions', structured(shore, { destinationId: destination.id }), '15.20', '7.05'],
+    [
+      'hotel',
+      structured(hotel, { ...roomPricing, room: { id: room.id, version: room.version } }),
+      '489.10',
+      '334.72',
+    ],
+    ['room', structured(room, roomPricing), '489.10', '334.72'],
+    ['meal', structured(meal), '15.20', '7.05'],
+    ['amenity', structured(amenity), '15.20', '7.05'],
+    ['destination', structured(destination), '15.20', '7.05'],
+    ['travel-add-on', structured(addOn, { unitPrice: undefined }), '4.10', '7.05'],
+  ] as const;
+  const ordered: string[] = [];
+  for (const [category, input, total, cost] of cases) {
+    const saved = await write('post', path).send(input);
+    assert.equal(saved.status, 201, category + ': ' + (saved.body.error?.code ?? ''));
+    assert.equal(saved.body.currency, 'CAD');
+    assert.equal(saved.body.total, total);
+    assert.equal(saved.body.status, 'confirmed');
+    assert.equal(saved.body.quotationId, null);
+    ordered.push(saved.body.id);
+    const finance = await request(app)
+      .get('/api/finance/bookings/' + saved.body.financeId)
+      .set('Cookie', admin.cookie)
+      .expect(200);
+    assert.equal(finance.body.booking.category, category);
+    assert.equal(finance.body.booking.totalCost, cost);
+    if (category === 'nile-cruises') assert.equal(finance.body.booking.profit, null);
+    if (category === 'hotel') {
+      const [rows] = await pool.execute<RowDataPacket[]>(
+        'SELECT b.catalogue_snapshot,s.supplier_id FROM travel_bookings b JOIN finance_booking_suppliers s ON s.booking_id=b.finance_id WHERE b.id=?',
+        [saved.body.id],
+      );
+      assert.equal(String(rows[0].supplier_id), supplierId);
+      const snapshot = JSON.parse(rows[0].catalogue_snapshot);
+      assert.equal(snapshot.room.id, room.id);
+      assert.equal(snapshot.meal.id, meal.id);
+      assert.equal(snapshot.destination.id, destination.id);
+      assert.equal(snapshot.addOns[0].quantity, 2);
+      assert.equal(finance.body.booking.profit, '154.38');
+    }
+  }
+  const crm = await request(app)
+    .get('/api/crm/customers/' + customerId + '/file/bookings?pageSize=30')
+    .set('Cookie', admin.cookie)
+    .expect(200);
+  assert.deepEqual(new Set(crm.body.rows.map((row: { id: string }) => row.id)), new Set(ordered));
+  const reports = await request(app)
+    .get('/api/finance/reports?currency=CAD')
+    .set('Cookie', admin.cookie)
+    .expect(200);
+  const category = reports.body.categories.find((row: { name: string }) => row.name === 'hotel');
+  assert.equal(category.revenue, '489.10');
+  assert.equal(category.cost, '334.72');
+
+  const self = { ...structured(oneDay), agentId: employee.id, confirmImmediately: false };
+  await write('post', path, employee)
+    .send({ ...self, agentId: admin.id })
+    .expect(403);
+  await write('post', path, employee)
+    .send({ ...self, confirmImmediately: true })
+    .expect(403);
+  await write('post', path, employee).send(self).expect(403);
+  await write('post', path)
+    .send({ ...structured(nile), endDate: '2026-02-30' })
+    .expect(400);
+  await write('post', path)
+    .send({ ...structured(nile), currency: 'XXX' })
+    .expect(400);
+  await write('post', path)
+    .send(structured(hotel, { room: { id: meal.id, version: meal.version }, basis: 'room-night' }))
+    .expect(404);
+  await write('post', path)
+    .send(structured(room, { ...roomPricing, mealId: amenity.id }))
+    .expect(400);
+  await write('post', path)
+    .send(structured(room, { ...roomPricing, addOns: [hotelAddOn, hotelAddOn] }))
+    .expect(400);
+  await write('post', path)
+    .send({ ...structured(room, roomPricing), adults: 5 })
+    .expect(400);
+  const pendingInput = {
+    ...self,
+    pricing: { ...self.pricing, unitPrice: undefined, unitCost: undefined },
+  };
+  const [first, retry] = await Promise.all([
+    write('post', path, employee).send(pendingInput).expect(201),
+    write('post', path, employee).send(pendingInput).expect(201),
+  ]);
+  assert.equal(first.body.id, retry.body.id);
+  assert.equal(first.body.status, 'pending');
+  await write('post', path, employee)
+    .send({ ...pendingInput, notes: 'changed' })
+    .expect(409);
+  await write('post', path)
+    .send({ ...pendingInput, agentId: admin.id })
+    .expect(409);
+  await write('patch', '/api/catalogue/one-day-tours/' + oneDay.id)
+    .send({
+      version: oneDay.version,
+      active: true,
+      optionIds: [],
+      slug: '',
+      hotelId: null,
+      name: { en: 'Updated tour ' + suffix, ar: '' },
+      details: { currency: 'CAD', price: '22.10', cost: '9.00', destinationId: destination.id },
+    })
+    .expect(200);
+  await write('post', path).send(structured(oneDay)).expect(409);
+  const latest = await enabled();
+  assert.ok(
+    latest.body.entries.some(
+      (entry: { id: string; details: { price?: string } }) =>
+        entry.id === oneDay.id && entry.details.price === '22.10',
+    ),
+  );
+  const stored = await request(app)
+    .get('/api/bookings/' + ordered[0])
+    .set('Cookie', admin.cookie)
+    .expect(200);
+  assert.equal(stored.body.total, '77.00');
+  const after = await request(app)
+    .get('/api/finance/reports?currency=CAD')
+    .set('Cookie', admin.cookie)
+    .expect(200);
+  assert.equal(after.body.summary.totalAmount, reports.body.summary.totalAmount);
+});
+
+test('confirmed converted quotation uses agreed on-request rates and the pinned edition', async () => {
+  const record = await write('post', '/api/crm/customers')
+    .send({ ...customer, fullName: 'Booking file add-on ' + suffix })
+    .expect(201);
+  const content = blankQuotation('USD');
+  content.title.en = 'Converted on-request service';
+  content.validUntil = '2030-02-01';
+  content.pricing.startDate = '2030-01-01';
+  content.pricing.basePrice = '100.40';
+  content.addOns = [{ id: randomUUID(), title: { en: 'Private transfer', ar: '' }, price: '' }];
+  content.pricing.selectedAddOns = [content.addOns[0].id];
+  const saved = await write('post', '/api/quotations')
+    .send({ customerId: record.body.id, content, version: 0, requestKey: randomUUID() })
+    .expect(201);
+  const id = saved.body.id;
+  const path = '/api/bookings/quotation/' + id + '/file';
+  await write('post', path, employee).send({ quotationVersion: 1 }).expect(404);
+  await write('post', path).send({ quotationVersion: 1 }).expect(200);
+  await write('patch', '/api/quotations/' + id)
+    .send({
+      customerId: record.body.id,
+      content: { ...content, pricing: { ...content.pricing, basePrice: '999.00' } },
+      version: 1,
+      requestKey: randomUUID(),
+    })
+    .expect(200);
+  const input = {
+    quotationId: id,
+    quotationVersion: 1,
+    requestKey: randomUUID(),
+    confirmImmediately: true,
+  };
+  await write('post', '/api/bookings').send(input).expect(400);
+  const booked = await write('post', '/api/bookings')
+    .send({
+      ...input,
+      completion: {
+        supplierCost: '30.00',
+        onRequestPrices: ['10.55'],
+        onRequestCosts: ['3.40'],
+        notes: 'Confirmed operations',
+      },
+    })
+    .expect(201);
+  assert.equal(booked.body.quotationVersion, 1);
+  assert.equal(booked.body.total, '110.95');
+  assert.equal(booked.body.status, 'confirmed');
+  const finance = await request(app)
+    .get('/api/finance/bookings/' + booked.body.financeId)
+    .set('Cookie', admin.cookie)
+    .expect(200);
+  assert.equal(finance.body.booking.totalCost, '33.40');
+  assert.equal(finance.body.invoiceDefaults.items.at(-1).description, 'Private transfer');
+  assert.equal(finance.body.invoiceDefaults.items.at(-1).unitPrice, '10.55');
+  const profile = await request(app)
+    .get('/api/crm/customers/' + record.body.id + '/file/bookings')
+    .set('Cookie', admin.cookie)
+    .expect(200);
+  assert.equal(profile.body.rows[0].id, booked.body.id);
+  const reports = await request(app)
+    .get('/api/finance/reports?currency=USD&search=' + encodeURIComponent(booked.body.reference))
+    .set('Cookie', admin.cookie)
+    .expect(200);
+  assert.equal(reports.body.summary.totalAmount, '110.95');
+  await write('post', '/api/bookings')
+    .send({ ...input, requestKey: randomUUID() })
+    .expect(409);
 });
 
 test('disabling an account revokes its real sessions and rejects subsequent login', async () => {

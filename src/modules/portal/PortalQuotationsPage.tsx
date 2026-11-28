@@ -3,6 +3,8 @@ import { Search, Printer, X, Eye } from 'lucide-react';
 import { usePortal } from './usePortal';
 import { useLocale } from '../../localization/useLocale';
 import { Card, CardContent } from '../../components/ui/Card';
+import { getQuotationStatusVariant } from '../quotations/quotationStatus';
+import { useQuotationText } from '../quotations/quotation.labels';
 import { StatusBadge } from '../../components/ui/StatusBadge';
 import { Input } from '../../components/ui/Input';
 import { Button } from '../../components/ui/Button';
@@ -14,6 +16,7 @@ import type {
 } from '../../../shared/portal/portal.contracts';
 
 export function PortalQuotationsPage() {
+  const { label: quotationLabel } = useQuotationText();
   const { portalFetch } = usePortal();
   const { isRTL } = useLocale();
   const [quotations, setQuotations] = useState<PortalQuotationRecord[]>([]);
@@ -131,7 +134,9 @@ export function PortalQuotationsPage() {
                       {q.validUntil || '—'}
                     </td>
                     <td className="py-4 px-6 whitespace-nowrap">
-                      <StatusBadge variant="blue">{q.status}</StatusBadge>
+                      <StatusBadge variant={getQuotationStatusVariant(q.status)}>
+                        {quotationLabel(q.status)}
+                      </StatusBadge>
                     </td>
                     <td className="py-4 px-6 text-center whitespace-nowrap">
                       <Button
@@ -235,7 +240,9 @@ export function PortalQuotationsPage() {
                   <span className="text-xs text-slate-400 block mb-1">
                     {isRTL ? 'الحالة' : 'Status'}
                   </span>
-                  <StatusBadge variant="blue">{selectedQuote.status}</StatusBadge>
+                  <StatusBadge variant={getQuotationStatusVariant(selectedQuote.status)}>
+                    {quotationLabel(selectedQuote.status)}
+                  </StatusBadge>
                 </div>
               </div>
 

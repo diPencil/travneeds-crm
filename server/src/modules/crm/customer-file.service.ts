@@ -39,8 +39,9 @@ function sources(id: string, actor: AuthUser) {
     },
     bookings: {
       sql: `FROM travel_bookings b JOIN finance_booking_accounts f ON f.id=b.finance_id
-        JOIN quotations q ON q.id=b.quotation_id ${quoteRevisions} AND r.version=b.quotation_version
-        WHERE b.customer_id=? AND ${booking.clause}`,
+        LEFT JOIN quotations q ON q.id=b.quotation_id
+        LEFT JOIN quotation_revisions r ON r.quotation_id=q.id AND r.version=b.quotation_version
+        WHERE b.customer_id=? AND (b.booking_source='catalogue' OR r.quotation_id IS NOT NULL) AND ${booking.clause}`,
       values: [id, ...booking.values],
     },
     inbox: {
@@ -131,8 +132,9 @@ const projection = {
   bookings: `CAST(b.id AS CHAR) AS id, f.booking_reference AS reference, b.created_at AS createdAt,
     CAST(q.id AS CHAR) AS quotationId, q.reference AS quotationReference, b.quotation_version AS quotationVersion,
     b.status, f.currency, CAST(f.total_amount AS CHAR) AS amount,
-    NULLIF(JSON_UNQUOTE(JSON_EXTRACT(r.content_json,'$.pricing.startDate')),'') AS startDate,
-    NULLIF(JSON_UNQUOTE(JSON_EXTRACT(r.content_json,'$.pricing.endDate')),'') AS endDate`,
+    b.booking_source AS bookingSource,
+    COALESCE(JSON_VALUE(b.quotation_booking_details,'$.startDate'),NULLIF(JSON_UNQUOTE(JSON_EXTRACT(r.content_json,'$.pricing.startDate')),''),JSON_VALUE(b.catalogue_snapshot,'$.startDate')) AS startDate,
+    COALESCE(JSON_VALUE(b.quotation_booking_details,'$.endDate'),NULLIF(JSON_UNQUOTE(JSON_EXTRACT(r.content_json,'$.pricing.endDate')),''),JSON_VALUE(b.catalogue_snapshot,'$.endDate')) AS endDate`,
   payments: `CAST(p.id AS CHAR) AS id, COALESCE(f.booking_reference, i.invoice_number, i.reference_code) AS bookingReference, p.currency,
     CAST(p.amount AS CHAR) AS amount, p.purpose, p.status, p.method, COALESCE(p.payment_code, p.reference) AS reference,
     p.settled_on AS settledOn, p.created_at AS createdAt`,

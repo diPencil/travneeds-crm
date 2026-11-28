@@ -38,6 +38,7 @@ import {
   TableIndexCell,
 } from '../../components/ui/TableHeaderCell';
 import { useTableSort } from '../../hooks/useTableSort';
+import { getQuotationStatusVariant, quotationStatusAppearance } from './quotationStatus';
 import { useQuotationText } from './quotation.labels';
 
 export function QuotationsPage() {
@@ -194,6 +195,7 @@ export function QuotationsPage() {
             label={key === 'total' ? text('Total Quotations', 'إجمالي الكوتيشنات') : label(key)}
             value={data?.metrics[key] ?? '—'}
             icon={icons[key]}
+            iconColor={key === 'total' ? undefined : quotationStatusAppearance[key].iconColor}
           />
         ))}
       </div>
@@ -311,15 +313,7 @@ export function QuotationsPage() {
                   <bdi>{item.validUntil || '—'}</bdi>
                 </td>
                 <td>
-                  <StatusBadge
-                    variant={
-                      item.status === 'booked' || item.status === 'accepted'
-                        ? 'emerald'
-                        : item.status === 'declined' || item.status === 'expired'
-                          ? 'rose'
-                          : 'blue'
-                    }
-                  >
+                  <StatusBadge variant={getQuotationStatusVariant(item.status)}>
                     {label(item.status)}
                   </StatusBadge>
                 </td>

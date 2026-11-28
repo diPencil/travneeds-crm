@@ -28,13 +28,11 @@ import {
   CheckCheck,
   Sparkles,
 } from 'lucide-react';
-import type {
-  QuotationDocument,
-  QuotationStatus,
-} from '../../../shared/quotations/quotation.contracts';
+import type { QuotationDocument } from '../../../shared/quotations/quotation.contracts';
 import { formatFinanceMoney } from '../../../shared/finance/money';
 import { apiRequest, ApiError } from '../../lib/http/api';
 import { useApiResource } from '../../lib/http/useApiResource';
+import type { QuotationBookingFile } from '../../../shared/bookings/booking.contracts';
 import { useAuth } from '../auth/useAuth';
 import { useToastContext } from '../../hooks/useToastContext';
 import { PageHeader } from '../../components/ui/PageHeader';
@@ -42,7 +40,8 @@ import { Button } from '../../components/ui/Button';
 import { Input } from '../../components/ui/Input';
 import { Card, CardContent, CardHeader, CardTitle } from '../../components/ui/Card';
 import { StatCard } from '../../components/ui/StatCard';
-import { StatusBadge, type BadgeVariant } from '../../components/ui/StatusBadge';
+import { getQuotationStatusVariant } from './quotationStatus';
+import { StatusBadge } from '../../components/ui/StatusBadge';
 import { DataState } from '../../components/ui/DataState';
 import { ConfirmationModal } from '../../components/ui/ConfirmationModal';
 import { QuotationFrame } from './QuotationFrame';
@@ -73,6 +72,13 @@ export function QuotationDetailsPage() {
   const booking = useApiResource<{ id: string }>(
     resource.data?.status === 'booked' ? `/bookings/quotation/${id}` : null,
   );
+  const bookingFile = useApiResource<QuotationBookingFile>(
+    id && !historicalVersion && resource.data && resource.data.status !== 'booked'
+      ? '/bookings/quotation/' + id + '/file'
+      : null,
+  );
+  const [converting, setConverting] = useState(false);
+  const [convertedFile, setConvertedFile] = useState<{ id: string } | null>(null);
   const [updated, setUpdated] = useState<QuotationDocument | null>(null);
   const document = resource.error ? null : (updated ?? resource.data);
 
@@ -90,6 +96,30 @@ export function QuotationDetailsPage() {
 
   const [busy, setBusy] = useState(false);
   const [feedback, setFeedback] = useState('');
+
+  async function convertBookingFile() {
+    if (!id || !document || !csrfToken || converting) return;
+    setConverting(true);
+    setFeedback('');
+    try {
+      await apiRequest<QuotationBookingFile>('/bookings/quotation/' + id + '/file', {
+        method: 'POST',
+        csrfToken,
+        body: { quotationVersion: document.version },
+      });
+      setConvertedFile({ id });
+      toast.saved();
+    } catch {
+      setFeedback(
+        text(
+          'Could not convert this version. Reload the quotation to check its status and retry.',
+          'تعذّر تحويل هذا الإصدار. حدّث عرض السعر للتحقق من حالته وأعد المحاولة.',
+        ),
+      );
+    } finally {
+      setConverting(false);
+    }
+  }
   const [printFallback, setPrintFallback] = useState(false);
   const printFrame = useRef<HTMLIFrameElement>(null);
   const [url, setUrl] = useState('');
@@ -108,25 +138,6 @@ export function QuotationDetailsPage() {
   } | null>(null);
 
   const canShare = document && ['ready', 'sent', 'accepted', 'booked'].includes(document.status);
-
-  const getStatusVariant = (status: QuotationStatus): BadgeVariant => {
-    switch (status) {
-      case 'accepted':
-      case 'booked':
-        return 'emerald';
-      case 'declined':
-      case 'expired':
-        return 'rose';
-      case 'ready':
-        return 'blue';
-      case 'sent':
-        return 'indigo';
-      case 'draft':
-        return 'amber';
-      default:
-        return 'gray';
-    }
-  };
 
   function requestStatusChange(value: 'ready' | 'sent' | 'accepted' | 'declined' | 'draft') {
     let title: string;
@@ -363,7 +374,7 @@ export function QuotationDetailsPage() {
           <div className="flex flex-wrap items-center gap-2">
             {document && (
               <StatusBadge
-                variant={getStatusVariant(document.status)}
+                variant={getQuotationStatusVariant(document.status)}
                 className="px-3 py-1 text-xs"
               >
                 {label(document.status)}
@@ -373,15 +384,22 @@ export function QuotationDetailsPage() {
             {document &&
               !historicalVersion &&
               !booking.data &&
-              ['ready', 'sent', 'accepted'].includes(document.status) && (
-                <Link
-                  className="rounded-xl bg-white/15 px-4 py-2 text-sm font-bold text-white hover:bg-white/25 transition-all inline-flex items-center gap-1.5"
-                  to={`/bookings/new?quotationId=${id}`}
+              ['draft', 'ready', 'sent', 'accepted'].includes(document.status) &&
+              (bookingFile.data || convertedFile?.id === id ? (
+                <Button type="button" onClick={() => navigate('/bookings/new?quotationId=' + id)}>
+                  {text('Open Booking File', 'فتح ملف الحجز')}
+                </Button>
+              ) : (
+                <Button
+                  type="button"
+                  loading={converting}
+                  disabled={bookingFile.loading}
+                  onClick={() => void convertBookingFile()}
                 >
-                  <Plus size={15} />
-                  {text('New Booking', 'حجز جديد')}
-                </Link>
-              )}
+                  <Plus size={15} aria-hidden="true" />
+                  {text('Convert to Booking File', 'تحويل إلى ملف حجز')}
+                </Button>
+              ))}
 
             {booking.data && (
               <Link
@@ -519,7 +537,7 @@ export function QuotationDetailsPage() {
                   <span className="text-xs font-bold uppercase tracking-wider text-blue-600 dark:text-blue-400">
                     {text('Quotation Lifecycle', 'مسار عرض السعر')}
                   </span>
-                  <StatusBadge variant={getStatusVariant(document.status)}>
+                  <StatusBadge variant={getQuotationStatusVariant(document.status)}>
                     {label(document.status)}
                   </StatusBadge>
                 </div>
@@ -541,12 +559,12 @@ export function QuotationDetailsPage() {
                     )}
                   {document.status === 'accepted' &&
                     text(
-                      'Client approved this proposal! You can now convert it directly into a confirmed travel booking.',
-                      'تم قبول وموافقة العميل على العرض! يمكنك الآن تحويله مباشرة إلى حجز سياحي مؤكد.',
+                      'Client approved this proposal. You can convert it into a booking file.',
+                      'وافق العميل على العرض. يمكنك تحويله إلى ملف حجز.',
                     )}
                   {document.status === 'booked' &&
                     text(
-                      'Quotation has been converted to an active Travel Booking record.',
+                      'A travel booking was created from this quotation.',
                       'تم تحويل عرض السعر بنجاح إلى حجز تجاري فعّال.',
                     )}
                   {document.status === 'declined' &&

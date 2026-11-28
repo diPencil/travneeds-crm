@@ -1,9 +1,12 @@
+import { createHash } from 'node:crypto';
+import { activeBookingEntry, resolveCatalogueBooking } from './catalogue-booking.service.js';
 import type { ResultSetHeader, RowDataPacket } from 'mysql2/promise';
 import type { AuthUser } from '../../../../shared/auth/auth.contracts.js';
 import {
   bookingTransitions,
   type BookingStatus,
   type CreateCatalogueBookingInput,
+  type QuotationBookingCompletion,
 } from '../../../../shared/bookings/booking.contracts.js';
 import type {
   QuotationContent,
@@ -11,12 +14,64 @@ import type {
   QuotationPrice,
 } from '../../../../shared/quotations/quotation.contracts.js';
 import { generateReferenceCode } from '../../../../shared/reference/reference-codes.js';
-import { transaction } from '../../database/pool.js';
+import {
+  bookingNights,
+  bookingAmountPattern,
+} from '../../../../shared/bookings/catalogue-booking.js';
+import { decimalToMinor, minorToDecimal } from '../../../../shared/finance/money.js';
+import { pool, transaction } from '../../database/pool.js';
 import { HttpError } from '../../http/errors.js';
 import { writeAuditEvent } from '../audit/audit.repository.js';
-import { readCatalogueEntry } from '../catalogue/catalogue.repository.js';
 import { actorScope } from '../quotations/quotations.repository.js';
 import { bookingScope, readBooking } from './bookings.repository.js';
+
+export async function readQuotationBookingFile(actor: AuthUser, quotationId: string) {
+  const scope = actorScope(actor);
+  const [rows] = await pool.execute<RowDataPacket[]>(
+    `SELECT file.quotation_version AS quotationVersion FROM quotations q
+      LEFT JOIN quotation_booking_files file ON file.quotation_id=q.id WHERE q.id=? AND ${scope.sql}`,
+    [quotationId, ...scope.values],
+  );
+  if (!rows[0]) throw new HttpError(404, 'NOT_FOUND');
+  return rows[0].quotationVersion == null
+    ? null
+    : { quotationVersion: Number(rows[0].quotationVersion) };
+}
+
+export async function convertQuotationBookingFile(
+  actor: AuthUser,
+  quotationId: string,
+  quotationVersion: number,
+) {
+  return transaction(async (db) => {
+    const scope = actorScope(actor);
+    const [rows] = await db.execute<RowDataPacket[]>(
+      `SELECT q.current_version,q.status,q.valid_until<UTC_DATE() AS expired,file.quotation_version AS convertedVersion
+        FROM quotations q LEFT JOIN quotation_booking_files file ON file.quotation_id=q.id
+        WHERE q.id=? AND ${scope.sql} FOR UPDATE`,
+      [quotationId, ...scope.values],
+    );
+    const quote = rows[0];
+    if (!quote) throw new HttpError(404, 'NOT_FOUND');
+    if (quote.convertedVersion != null) return { quotationVersion: Number(quote.convertedVersion) };
+    if (quote.current_version !== quotationVersion) throw new HttpError(409, 'RECORD_CHANGED');
+    if (quote.expired || !['draft', 'ready', 'sent', 'accepted'].includes(quote.status))
+      throw new HttpError(409, 'QUOTATION_NOT_BOOKABLE');
+    await db.execute(
+      'INSERT INTO quotation_booking_files (quotation_id,quotation_version,converted_by) VALUES (?,?,?)',
+      [quotationId, quotationVersion, actor.id],
+    );
+    await writeAuditEvent(db, {
+      actorId: actor.id,
+      action: 'quotations.booking_file_converted',
+      entityId: quotationId,
+      entityType: 'quotation',
+      module: 'quotations',
+      details: `Revision ${quotationVersion}`,
+    });
+    return { quotationVersion };
+  });
+}
 
 export async function createBooking(
   actor: AuthUser,
@@ -25,19 +80,21 @@ export async function createBooking(
     quotationVersion: number;
     requestKey: string;
     confirmImmediately?: boolean;
+    completion?: QuotationBookingCompletion;
   },
 ) {
+  const digest = createHash('sha256').update(JSON.stringify(input)).digest('hex');
   const id = await transaction(async (connection) => {
     const scope = actorScope(actor);
     const [rows] = await connection.execute<RowDataPacket[]>(
-      `SELECT q.reference,q.customer_id,q.status,q.created_by,q.current_version,q.valid_until>=UTC_DATE() AS valid
+      `SELECT q.reference,q.customer_id,q.status,q.created_by,DATE_FORMAT(UTC_DATE(),'%Y-%m-%d') AS today
        FROM quotations q WHERE q.id=? AND ${scope.sql} FOR UPDATE`,
       [input.quotationId, ...scope.values],
     );
     const quote = rows[0];
     if (!quote) throw new HttpError(404, 'NOT_FOUND');
     const [existing] = await connection.execute<RowDataPacket[]>(
-      'SELECT CAST(id AS CHAR) AS id,quotation_version,request_key,created_by FROM travel_bookings WHERE quotation_id=?',
+      "SELECT CAST(id AS CHAR) AS id,quotation_version,request_key,created_by,JSON_VALUE(quotation_booking_details,'$.requestDigest') AS digest FROM travel_bookings WHERE quotation_id=?",
       [input.quotationId],
     );
     if (existing[0]) {
@@ -45,36 +102,108 @@ export async function createBooking(
       if (
         booking.request_key === input.requestKey &&
         booking.quotation_version === input.quotationVersion &&
-        booking.created_by === actor.id
+        booking.created_by === actor.id &&
+        (!booking.digest || booking.digest === digest)
       )
         return booking.id as string;
       throw new HttpError(409, 'QUOTATION_ALREADY_BOOKED');
     }
-    if (quote.current_version !== input.quotationVersion)
-      throw new HttpError(409, 'RECORD_CHANGED');
-    if (!quote.valid || !['ready', 'sent', 'accepted'].includes(quote.status))
-      throw new HttpError(409, 'QUOTATION_NOT_BOOKABLE');
-    const [customers] = await connection.execute<RowDataPacket[]>(
-      "SELECT id FROM customers WHERE id=? AND archived_at IS NULL AND status<>'Suspended' FOR UPDATE",
-      [quote.customer_id],
+    const [files] = await connection.execute<RowDataPacket[]>(
+      'SELECT quotation_version FROM quotation_booking_files WHERE quotation_id=?',
+      [input.quotationId],
     );
-    if (!customers[0]) throw new HttpError(409, 'CUSTOMER_UNAVAILABLE');
+    if (!files[0]) throw new HttpError(409, 'QUOTATION_NOT_CONVERTED');
+    if (files[0].quotation_version !== input.quotationVersion)
+      throw new HttpError(409, 'RECORD_CHANGED');
+    if (!['draft', 'ready', 'sent', 'accepted'].includes(quote.status))
+      throw new HttpError(409, 'QUOTATION_NOT_BOOKABLE');
     const [revisions] = await connection.execute<RowDataPacket[]>(
       'SELECT content_json,price_json,context_json FROM quotation_revisions WHERE quotation_id=? AND version=?',
       [input.quotationId, input.quotationVersion],
     );
     const revision = revisions[0];
-    const price = revision?.price_json ? (JSON.parse(revision.price_json) as QuotationPrice) : null;
-    const customer = revision
-      ? (JSON.parse(revision.context_json) as Pick<QuotationDocument, 'customer'>).customer
-      : null;
-    if (!price || !customer || price.onRequestAddOns.length)
-      throw new HttpError(409, 'QUOTATION_NOT_BOOKABLE');
+    const price = revision.price_json ? (JSON.parse(revision.price_json) as QuotationPrice) : null;
+    const customer = (JSON.parse(revision.context_json) as Pick<QuotationDocument, 'customer'>)
+      .customer;
     const content = JSON.parse(revision.content_json) as QuotationContent;
+    const completion = input.completion ?? {};
+    if (content.validUntil && content.validUntil < String(quote.today))
+      throw new HttpError(409, 'QUOTATION_NOT_BOOKABLE');
+    const customerId = customer?.id ?? completion.customerId;
+    if (customer && completion.customerId && completion.customerId !== customer.id)
+      throw new HttpError(400, 'INVALID_BOOKING_CUSTOMER');
+    const [customers] = await connection.execute<RowDataPacket[]>(
+      "SELECT full_name FROM customers WHERE id=? AND archived_at IS NULL AND status<>'Suspended' FOR UPDATE",
+      [customerId ?? null],
+    );
+    if (!customers[0]) throw new HttpError(409, 'CUSTOMER_UNAVAILABLE');
+    const startDate = completion.startDate || content.pricing.startDate;
+    const endDate = completion.endDate || content.pricing.endDate || startDate;
+    if (
+      !Number.isInteger(bookingNights(startDate, endDate)) ||
+      startDate > endDate ||
+      (content.pricing.startDate && startDate !== content.pricing.startDate) ||
+      (content.pricing.endDate && endDate !== content.pricing.endDate)
+    )
+      throw new HttpError(400, 'INVALID_BOOKING_DATES');
 
-    const isAdmin = actor.roles.includes('admin');
-    const confirmImmediately = isAdmin && Boolean(input.confirmImmediately);
+    const supplement = completion.onRequestPrices ?? [];
+    const extras = price?.onRequestAddOns ?? [];
+    const allowBaseCompletion =
+      !price || (quote.status === 'draft' && decimalToMinor(price.total) === 0n);
+    const extraCosts = completion.onRequestCosts ?? extras.map(() => null);
+    if (
+      extraCosts.length !== extras.length ||
+      supplement.length !== extras.length ||
+      (!allowBaseCompletion && completion.totalAmount !== undefined) ||
+      (!price && completion.totalAmount === undefined) ||
+      (price?.totalCost != null && completion.supplierCost !== undefined)
+    )
+      throw new HttpError(400, 'INVALID_BOOKING_COMPLETION');
+    const total = minorToDecimal(
+      supplement.reduce(
+        (sum, amount) => sum + decimalToMinor(amount),
+        decimalToMinor(completion.totalAmount ?? price?.total ?? '0'),
+      ),
+    );
+    if (!bookingAmountPattern.test(total)) throw new HttpError(400, 'INVALID_BOOKING_TOTAL');
+    const supplierCost = completion.supplierCost ?? price?.supplierCost ?? null;
+    const baseCost = completion.supplierCost ?? price?.totalCost ?? null;
+    const totalCost =
+      baseCost === null || extraCosts.some((cost) => cost === null)
+        ? null
+        : minorToDecimal(
+            extraCosts.reduce(
+              (sum, cost) => sum + decimalToMinor(cost ?? '0'),
+              decimalToMinor(baseCost),
+            ),
+          );
+    if (totalCost !== null && !bookingAmountPattern.test(totalCost))
+      throw new HttpError(400, 'INVALID_BOOKING_TOTAL');
+    if (
+      completion.supplierCost &&
+      price?.supplierCost &&
+      decimalToMinor(completion.supplierCost) < decimalToMinor(price.supplierCost)
+    )
+      throw new HttpError(400, 'INVALID_BOOKING_COMPLETION');
+
+    if (input.confirmImmediately && !actor.roles.includes('admin'))
+      throw new HttpError(403, 'FORBIDDEN');
+    const confirmImmediately = Boolean(input.confirmImmediately);
     const bookingStatus = confirmImmediately ? 'confirmed' : 'pending';
+    const details = {
+      startDate,
+      endDate,
+      notes: completion.notes ?? null,
+      baseSellingPrice: completion.totalAmount ?? null,
+      onRequest: extras.map((id, index) => ({
+        id,
+        name: content.addOns.find((entry) => entry.id === id)?.title,
+        price: supplement[index],
+        cost: extraCosts[index],
+      })),
+      requestDigest: digest,
+    };
 
     const bookingReference = generateReferenceCode('BK');
     const legacyBookingReference = `BK-${input.quotationId.padStart(6, '0')}`;
@@ -87,14 +216,14 @@ export async function createBooking(
         `quotation:${input.quotationId}`,
         bookingReference,
         legacyBookingReference,
-        quote.customer_id,
-        customer.fullName,
+        customerId,
+        customer?.fullName ?? customers[0].full_name,
         quote.created_by,
         content.type,
-        price.currency,
-        price.total,
-        price.supplierCost,
-        price.totalCost,
+        price?.currency ?? content.pricing.currency,
+        total,
+        supplierCost,
+        totalCost,
         confirmImmediately,
       ],
     );
@@ -110,17 +239,18 @@ export async function createBooking(
       );
     }
     const [created] = await connection.execute<ResultSetHeader>(
-      `INSERT INTO travel_bookings (quotation_id,quotation_version,customer_id,finance_id,owner_id,created_by,request_key,status)
-       VALUES (?,?,?,?,?,?,?,?)`,
+      `INSERT INTO travel_bookings (quotation_id,quotation_version,customer_id,finance_id,owner_id,created_by,request_key,status,quotation_booking_details)
+       VALUES (?,?,?,?,?,?,?,?,?)`,
       [
         input.quotationId,
         input.quotationVersion,
-        quote.customer_id,
+        customerId,
         account.insertId,
         quote.created_by,
         actor.id,
         input.requestKey,
         bookingStatus,
+        JSON.stringify(details),
       ],
     );
     await connection.execute("UPDATE quotations SET status='booked' WHERE id=?", [
@@ -305,37 +435,53 @@ export async function settleBookingCancellation(
 }
 
 export async function createCatalogueBooking(actor: AuthUser, input: CreateCatalogueBookingInput) {
+  const isAdmin = actor.roles.includes('admin');
+  const digest = createHash('sha256').update(JSON.stringify(input)).digest('hex');
   const id = await transaction(async (connection) => {
-    // 1. Validate customer is active
+    // Serialize catalogue saves and concurrent direct-booking retries.
+    await connection.query('SELECT id FROM project_settings WHERE id=1 FOR UPDATE');
+    const [existing] = await connection.execute<RowDataPacket[]>(
+      `SELECT CAST(id AS CHAR) AS id, created_by, booking_source,
+         JSON_VALUE(catalogue_snapshot,'$.requestDigest') AS requestDigest
+         FROM travel_bookings WHERE request_key=?`,
+      [input.requestKey],
+    );
+    if (existing[0]) {
+      if (
+        existing[0].booking_source !== 'catalogue' ||
+        existing[0].created_by !== actor.id ||
+        (existing[0].requestDigest && existing[0].requestDigest !== digest)
+      )
+        throw new HttpError(409, 'BOOKING_REQUEST_CONFLICT');
+      return String(existing[0].id);
+    }
+    if (!isAdmin && (input.agentId !== actor.id || input.confirmImmediately))
+      throw new HttpError(403, 'FORBIDDEN');
+
     const [customers] = await connection.execute<RowDataPacket[]>(
-      "SELECT id,full_name FROM customers WHERE id=? AND archived_at IS NULL AND status<>'Suspended' FOR UPDATE",
+      "SELECT full_name FROM customers WHERE id=? AND archived_at IS NULL AND status<>'Suspended' FOR UPDATE",
       [input.customerId],
     );
     if (!customers[0]) throw new HttpError(409, 'CUSTOMER_UNAVAILABLE');
-    const customerName = customers[0].full_name as string;
-
-    // 2. Validate catalogue entry is active
-    const entry = await readCatalogueEntry(connection, input.catalogueEntryId);
-    if (!entry.active) throw new HttpError(409, 'CATALOGUE_ENTRY_UNAVAILABLE');
-
-    // 3. Validate agent exists and is active
+    const customerName = String(customers[0].full_name);
     const [agents] = await connection.execute<RowDataPacket[]>(
-      "SELECT id FROM users WHERE id=? AND status='active'",
+      "SELECT id FROM users WHERE id=? AND status='active' FOR UPDATE",
       [input.agentId],
     );
     if (!agents[0]) throw new HttpError(409, 'AGENT_UNAVAILABLE');
 
-    // 4. Idempotency check: same requestKey from same actor
-    const [existing] = await connection.execute<RowDataPacket[]>(
-      'SELECT CAST(id AS CHAR) AS id FROM travel_bookings WHERE request_key=?',
-      [input.requestKey],
+    const entry = await activeBookingEntry(
+      connection,
+      input.catalogueEntryId,
+      undefined,
+      input.pricing?.entryVersion,
     );
-    if (existing[0]) return existing[0].id as string;
-
-    // 5. Build catalogue snapshot (immune to future catalogue changes)
+    const commercial = await resolveCatalogueBooking(connection, input, entry, isAdmin);
     const snapshot = {
+      ...commercial.snapshot,
       entryId: entry.id,
       entryKind: entry.kind,
+      entryVersion: entry.version,
       startDate: input.startDate,
       endDate: input.endDate,
       adults: input.adults,
@@ -345,12 +491,12 @@ export async function createCatalogueBooking(actor: AuthUser, input: CreateCatal
       cataloguePriceCurrency: entry.details.currency ?? null,
       cataloguePriceAmount: entry.details.price ?? null,
       catalogueCostAmount: entry.details.cost ?? null,
-      supplierId: entry.details.supplierId ?? null,
+      supplierId: commercial.supplier?.id ?? null,
+      supplier: commercial.supplier,
+      currency: input.currency,
+      requestDigest: digest,
     };
-
-    // 6. Confirm immediately is admin-only
-    const isAdmin = actor.roles.includes('admin');
-    const confirmImmediately = isAdmin && input.confirmImmediately;
+    const confirmImmediately = input.confirmImmediately;
     const bookingStatus = confirmImmediately ? 'confirmed' : 'pending';
 
     const bookingReference = generateReferenceCode('BK');
@@ -382,18 +528,18 @@ export async function createCatalogueBooking(actor: AuthUser, input: CreateCatal
         input.agentId,
         serviceCategory,
         input.currency,
-        input.totalAmount,
-        input.supplierCostAmount, // NULL if unknown
-        input.supplierCostAmount, // total_cost = supplier cost for direct bookings
+        commercial.total,
+        commercial.cost,
+        commercial.cost,
         confirmImmediately,
       ],
     );
 
     // 9. Insert supplier link if known
-    if (entry.details.supplierId) {
+    if (commercial.supplier) {
       await connection.execute(
         'INSERT INTO finance_booking_suppliers (booking_id,supplier_id) VALUES (?,?)',
-        [account.insertId, entry.details.supplierId],
+        [account.insertId, commercial.supplier.id],
       );
     }
 

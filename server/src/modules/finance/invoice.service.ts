@@ -16,13 +16,19 @@ export async function createInvoice(input: z.infer<typeof createInvoiceInput>, a
   const id = await transaction(async (connection) => {
     await repository.requireInvoiceBooking(connection, input);
     const [settings] = await connection.execute<RowDataPacket[]>(
-      'SELECT project_name,logo_url FROM project_settings WHERE id=1',
+      'SELECT project_name,logo_url,invoice_company_name,invoice_address,invoice_phone,invoice_email,invoice_footer,invoice_footer_right FROM project_settings WHERE id=1',
     );
     if (!settings[0]) throw new HttpError(503, 'SETTINGS_UNAVAILABLE');
+    const issuerName = settings[0].invoice_company_name || settings[0].project_name;
+    const issuerFooter = settings[0].invoice_footer || issuerName;
+    const issuerFooterRight = settings[0].invoice_footer_right || null;
+    const defaultContact = [settings[0].invoice_phone, settings[0].invoice_email]
+      .filter(Boolean)
+      .join('\n');
     const referenceCode = generateReferenceCode('INV');
     await connection.execute(
-      `INSERT INTO finance_invoices (request_key,request_digest,reference_code,party,bill_to,kind,status,currency,amount,issuer_name,issuer_logo,created_by)
-      VALUES (?,?,?,'customer',?,'standard','draft',?,?,?,?,?) ON DUPLICATE KEY UPDATE id=LAST_INSERT_ID(id)`,
+      `INSERT INTO finance_invoices (request_key,request_digest,reference_code,party,bill_to,kind,status,currency,amount,issuer_name,issuer_logo,issuer_footer,issuer_footer_right,created_by)
+      VALUES (?,?,?,'customer',?,'standard','draft',?,?,?,?,?,?,?) ON DUPLICATE KEY UPDATE id=LAST_INSERT_ID(id)`,
       [
         input.requestKey,
         digest,
@@ -30,8 +36,10 @@ export async function createInvoice(input: z.infer<typeof createInvoiceInput>, a
         input.billTo,
         input.currency,
         totals.total,
-        settings[0].project_name,
+        issuerName,
         settings[0].logo_url,
+        issuerFooter,
+        issuerFooterRight,
         actorId,
       ],
     );
@@ -42,7 +50,12 @@ export async function createInvoice(input: z.infer<typeof createInvoiceInput>, a
     const row = rows[0];
     if (row.request_digest !== digest) throw new HttpError(409, 'INVOICE_REQUEST_CONFLICT');
     if (row.subtotal !== null) return String(row.id);
-    await repository.saveInvoiceContent(connection, String(row.id), input, totals);
+    const normalizedInput = {
+      ...input,
+      issuerAddress: input.issuerAddress || settings[0].invoice_address || '',
+      issuerContact: input.issuerContact || defaultContact,
+    };
+    await repository.saveInvoiceContent(connection, String(row.id), normalizedInput, totals);
     await writeAuditEvent(connection, {
       actorId,
       action: 'finance.invoice_created',
@@ -149,6 +162,15 @@ export async function createSupplierInvoice(
       );
     }
 
+    const [settings] = await connection.execute<RowDataPacket[]>(
+      'SELECT project_name, logo_url, invoice_company_name, invoice_address, invoice_phone, invoice_email, invoice_footer, invoice_footer_right FROM project_settings WHERE id=1',
+    );
+    const issuerName = settings[0]?.invoice_company_name || settings[0]?.project_name || null;
+    const issuerAddress = settings[0]?.invoice_address || null;
+    const issuerContact =
+      [settings[0]?.invoice_phone, settings[0]?.invoice_email].filter(Boolean).join('\n') || null;
+    const issuerFooter = settings[0]?.invoice_footer || issuerName;
+    const issuerFooterRight = settings[0]?.invoice_footer_right || null;
     const referenceCode = generateReferenceCode('INV');
     const status = input.status || 'issued';
     const issuedOn = input.issuedOn || new Date().toISOString().slice(0, 10);
@@ -158,8 +180,9 @@ export async function createSupplierInvoice(
     const [result] = await connection.execute<ResultSetHeader>(
       `INSERT INTO finance_invoices (
         request_key, reference_code, invoice_number, party, supplier_id, booking_id,
-        bill_to, kind, status, currency, amount, issued_on, due_on, notes, attachment_url, created_by
-      ) VALUES (?, ?, ?, 'supplier', ?, ?, ?, 'supplier', ?, ?, ?, ?, ?, ?, ?, ?)`,
+        bill_to, kind, status, currency, amount, subtotal, document_date, issued_on, due_on,
+        issuer_name, issuer_logo, issuer_address, issuer_contact, issuer_footer, issuer_footer_right, notes, attachment_url, created_by
+      ) VALUES (?, ?, ?, 'supplier', ?, ?, ?, 'supplier', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       [
         input.requestKey,
         referenceCode,
@@ -170,8 +193,16 @@ export async function createSupplierInvoice(
         status,
         input.currency,
         input.amount,
+        input.amount,
+        issuedOn,
         issuedOn,
         dueOn,
+        issuerName,
+        settings[0]?.logo_url ?? null,
+        issuerAddress,
+        issuerContact,
+        issuerFooter,
+        issuerFooterRight,
         input.notes || null,
         input.attachmentUrl || null,
         actorId,
@@ -179,6 +210,11 @@ export async function createSupplierInvoice(
     );
 
     const invoiceId = String(result.insertId);
+    const itemDescription = input.notes?.trim() || `Supplier Invoice · ${input.invoiceNumber}`;
+    await connection.execute(
+      'INSERT INTO finance_invoice_items (invoice_id, position, description, quantity, unit_price, amount) VALUES (?, 1, ?, 1, ?, ?)',
+      [invoiceId, itemDescription, input.amount, input.amount],
+    );
 
     await writeAuditEvent(connection, {
       actorId,

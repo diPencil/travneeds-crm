@@ -6,6 +6,7 @@ import type {
   BookingStatus,
 } from '../../../../shared/bookings/booking.contracts.js';
 import { pool } from '../../database/pool.js';
+import { actualStatus } from '../quotations/quotations.repository.js';
 import { HttpError } from '../../http/errors.js';
 
 export function bookingScope(actor: AuthUser) {
@@ -19,8 +20,8 @@ b.booking_source AS bookingSource,
 CAST(b.customer_id AS CHAR) AS customerId,cust.reference_code AS customerReference,f.customer_name AS customerName,
 COALESCE(JSON_UNQUOTE(JSON_EXTRACT(r.content_json,'$.title.en')), b.catalogue_entry_name_en) AS titleEn,
 COALESCE(JSON_UNQUOTE(JSON_EXTRACT(r.content_json,'$.title.ar')), b.catalogue_entry_name_ar) AS titleAr,
-COALESCE(JSON_UNQUOTE(JSON_EXTRACT(r.content_json,'$.pricing.startDate')), JSON_UNQUOTE(JSON_EXTRACT(b.catalogue_snapshot,'$.startDate'))) AS startDate,
-COALESCE(JSON_UNQUOTE(JSON_EXTRACT(r.content_json,'$.pricing.endDate')), JSON_UNQUOTE(JSON_EXTRACT(b.catalogue_snapshot,'$.endDate'))) AS endDate,
+COALESCE(JSON_VALUE(b.quotation_booking_details,'$.startDate'), JSON_UNQUOTE(JSON_EXTRACT(r.content_json,'$.pricing.startDate')), JSON_UNQUOTE(JSON_EXTRACT(b.catalogue_snapshot,'$.startDate'))) AS startDate,
+COALESCE(JSON_VALUE(b.quotation_booking_details,'$.endDate'), JSON_UNQUOTE(JSON_EXTRACT(r.content_json,'$.pricing.endDate')), JSON_UNQUOTE(JSON_EXTRACT(b.catalogue_snapshot,'$.endDate'))) AS endDate,
 f.currency,f.total_amount AS total,b.status,b.version,CAST(b.finance_id AS CHAR) AS financeId,b.created_at AS createdAt,
 c.cancellation_fee AS cancellationFee, c.refund_amount AS refundAmount, c.supplier_penalty AS supplierPenalty, c.reason AS cancellationReason, c.settled_at AS cancellationSettledAt`;
 const from = `FROM travel_bookings b JOIN finance_booking_accounts f ON f.id=b.finance_id
@@ -160,14 +161,17 @@ export async function bookingCandidates(actor: AuthUser, search: string, custome
   const scope = actor.roles.includes('admin') ? [] : [actor.id];
   const pattern = `%${search.replace(/[!%_]/g, '!$&')}%`;
   const [options] = await pool.execute<RowDataPacket[]>(
-    `SELECT CAST(q.id AS CHAR) AS id,q.reference,q.status,q.current_version AS version,c.full_name AS customerName,q.total,q.currency
-     FROM quotations q JOIN customers c ON c.id=q.customer_id
-     WHERE q.status IN ('ready','sent','accepted') AND q.valid_until>=UTC_DATE()
-       AND q.total IS NOT NULL AND c.archived_at IS NULL AND c.status<>'Suspended'
-       AND NOT EXISTS (SELECT 1 FROM travel_bookings tb WHERE tb.quotation_id=q.id AND tb.status<>'cancelled')
-       ${scope.length ? 'AND q.created_by=?' : ''} ${customerId ? 'AND q.customer_id=?' : ''}
-       AND (q.reference LIKE ? ESCAPE '!' OR c.full_name LIKE ? ESCAPE '!')
-     ORDER BY q.updated_at DESC LIMIT 100`,
+    `SELECT CAST(q.id AS CHAR) AS id,q.reference,${actualStatus} AS status,file.quotation_version AS version,
+        JSON_VALUE(r.context_json,'$.customer.fullName') AS customerName,
+        JSON_VALUE(r.price_json,'$.total') AS total,
+        COALESCE(JSON_VALUE(r.price_json,'$.currency'),JSON_VALUE(r.content_json,'$.pricing.currency')) AS currency
+     FROM quotation_booking_files file JOIN quotations q ON q.id=file.quotation_id
+     JOIN quotation_revisions r ON r.quotation_id=file.quotation_id AND r.version=file.quotation_version
+     WHERE q.status <> 'booked'
+       AND NOT EXISTS (SELECT 1 FROM travel_bookings tb WHERE tb.quotation_id=q.id)
+       ${scope.length ? 'AND q.created_by=?' : ''} ${customerId ? "AND JSON_VALUE(r.context_json,'$.customer.id')=?" : ''}
+       AND (q.reference LIKE ? ESCAPE '!' OR COALESCE(JSON_VALUE(r.context_json,'$.customer.fullName'),'') LIKE ? ESCAPE '!')
+     ORDER BY file.converted_at DESC,q.id DESC`,
     [...scope, ...(customerId ? [customerId] : []), pattern, pattern],
   );
   return options;
